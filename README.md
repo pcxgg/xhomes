@@ -9,15 +9,11 @@
   <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21+">
 </p>
 
-<!-- TEMPLATE-SAMPLE: describe your plugin here, then delete this comment. Two short paragraphs:
-     what it is and does, then who it is for or what server owners can shape with it. A product
-     page, not release notes: no "new in", "now supports" or version history. -->
+xHomes lets players save the places that matter to them as named homes and teleport back with
+one command. It works on a single server out of the box, with no database to set up.
 
-xHomes remembers when every player joined your server and how often, and lets staff look
-it up with one command. It works on a single server out of the box, with no database to set up.
-
-On a network, point every server at one MySQL or MariaDB database and the counts are shared,
-while PlaceholderAPI and a Discord webhook carry the numbers to the rest of your setup.
+You decide how many homes each rank may have: a number for everyone, higher numbers for the
+ranks you name, each handed out as a permission by whatever permissions plugin you use.
 
 ## Contents
 
@@ -28,8 +24,10 @@ while PlaceholderAPI and a Discord webhook carry the numbers to the rest of your
 - [Commands](#commands)
 - [Permissions](#permissions)
 - [Configuration](#configuration)
+- [Home limits](#home-limits)
 - [Storage](#storage)
 - [PlaceholderAPI](#placeholderapi)
+- [For developers](#for-developers)
 - [Metrics](#metrics)
 - [Building and testing](#building-and-testing)
 - [Support](#support)
@@ -37,14 +35,16 @@ while PlaceholderAPI and a Discord webhook carry the numbers to the rest of your
 
 ## Features
 
-<!-- TEMPLATE-SAMPLE: about a dozen lines, each a benefit in plain words. -->
-
-- **Join history** - how often each player joined, and when they were last online
-- **Lookups** - `/xh seen <player>` for anyone who has ever joined
-- **Welcome back** - returning players are greeted with their join count
+- **Named homes** - `/xh set base` where you stand, `/xh home base` to come back
+- **A default home** - `/xh set` and `/xh home` without a name, for players who want just one
+- **A limit per rank** - a number of homes for everyone and a higher one for each rank you name
+- **Ranks are permissions** - works with any permissions plugin, with nothing to hook into
+- **Nothing is taken away** - lowering a limit stops new homes and keeps the ones players have
 - **One jar for Spigot, Paper and Folia** - from 1.21.1 to 26.3
-- **No setup** - SQLite by default; MySQL or MariaDB to share data between servers
-- **Integrations** - PlaceholderAPI placeholders and Discord webhook messages
+- **No setup** - SQLite by default; MySQL or MariaDB if you prefer a database server
+- **Never waits for the database** - homes are kept in memory, and changes made while the
+  database is unreachable are saved when it is back, even across a restart
+- **Integrations** - PlaceholderAPI placeholders, Discord webhook messages, events for other plugins
 - **Your words** - every message is in `messages.yml`, in MiniMessage format
 - **Safe reloads** - a broken config.yml never stops the plugin; the last working one is kept
 
@@ -77,7 +77,7 @@ Requirements:
 - Java 21 or newer (Minecraft 26.x servers need Java 25 themselves).
 - Nothing else for a single server: SQLite and its driver are part of every Spigot and Paper
   server, and the connection pool is shaded into the jar.
-- A MySQL or MariaDB database only if several servers must share the data.
+- A MySQL or MariaDB database only if you would rather use one than the built-in SQLite file.
 - Optional: PlaceholderAPI.
 
 ## Installation
@@ -91,24 +91,33 @@ Requirements:
 
 The command is `/xhomes`, or `/xh` for short.
 
-<!-- TEMPLATE-SAMPLE: the seen row is the sample feature; list your own commands. -->
 | Command | Permission | What it does |
 |---------|------------|--------------|
 | `/xh help` | none | Lists the commands you may use |
-| `/xh seen <player>` | `xhomes.seen` | When a player was last online and how often they joined |
+| `/xh home [name]` | `xhomes.home` | Teleports you to a home; without a name, to your default home |
+| `/xh set [name]` | `xhomes.set` | Sets a home where you stand, or moves the home of that name here |
+| `/xh delete <name>` | `xhomes.delete` | Deletes a home |
+| `/xh list` | `xhomes.list` | Lists your homes and how many you may have |
 | `/xh info` | `xhomes.info` | Version, platform and database state |
 | `/xh reload` | `xhomes.reload` | Reloads `config.yml` and the messages |
 
+A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case are the same name.
+`/xh tp` is short for `/xh home`, `/xh del` for `/xh delete` and `/xh homes` for `/xh list`.
+
 ## Permissions
 
-<!-- TEMPLATE-SAMPLE: the seen row is the sample feature; list your own permissions. -->
 | Permission | Default | Grants |
 |------------|---------|--------|
-| `xhomes.admin` | op | Everything below |
-| `xhomes.seen` | everyone | `/xh seen` |
+| `xhomes.admin` | op | Every command below |
+| `xhomes.home` | everyone | `/xh home` |
+| `xhomes.set` | everyone | `/xh set` |
+| `xhomes.delete` | everyone | `/xh delete` |
+| `xhomes.list` | everyone | `/xh list` |
 | `xhomes.info` | op | `/xh info` |
 | `xhomes.reload` | op | `/xh reload` |
 | `xhomes.notify` | op | A notice on join when a newer release is out |
+| `xhomes.limit.<rank>` | nobody | The number of homes set for that rank (see [Home limits](#home-limits)) |
+| `xhomes.bypass` | nobody | No limit on homes; not part of `xhomes.admin`, so grant it explicitly |
 
 ## Configuration
 
@@ -118,10 +127,10 @@ A plain install needs no changes. These are the settings most servers look at:
 # Language of the messages: messages.yml for English, messages_<language>.yml otherwise.
 language: "en"
 
-# TEMPLATE-SAMPLE: the sample feature.
-seen:
-  enabled: true
-  welcome-back: true
+homes:
+  default-name: "home"    # the home /xh set and /xh home mean without a name
+  default-limit: 3        # homes for a player without a rank
+  limits: {}              # homes per rank, see Home limits below
 
 storage:
   type: "sqlite"          # or "mysql" for MySQL and MariaDB
@@ -133,7 +142,7 @@ Optional features, each switched in `config.yml`:
 |---------|---------|--------------|
 | `update-checker.enabled` | `true` | Logs a newer release on startup and tells players with `xhomes.notify` |
 | `metrics.enabled` | `true` | Anonymous usage statistics on bStats (see [Metrics](#metrics)) |
-| `webhooks.enabled` | `false` | Discord messages for events; set `webhooks.url` |
+| `webhooks.enabled` | `false` | A Discord message when a player sets a new home; set `webhooks.url` |
 | `debug` | `false` | Extra detail in the console |
 
 Every message is in `messages.yml`, in [MiniMessage](https://docs.advntr.dev/minimessage/format)
@@ -141,22 +150,65 @@ format. A value xHomes cannot use is replaced by its default and reported in the
 and by `/xh reload`; a `config.yml` that cannot be read at all is replaced by the last one
 that worked (`config.last-good.yml`).
 
+## Home limits
+
+Every player may have `homes.default-limit` homes. To give a rank more, name it under
+`homes.limits` and give its permission to the group in your permissions plugin:
+
+```yaml
+homes:
+  default-limit: 3
+  limits:
+    vip: 5
+    mvp: 10
+```
+
+With this, players with `xhomes.limit.vip` may have 5 homes and players with
+`xhomes.limit.mvp` 10. Rank names are yours to choose. A player with several ranks gets the
+highest number, a rank never lowers the default, and `xhomes.bypass` removes the limit. The rank
+permissions are created when the plugin starts and on `/xh reload`; nobody has them until you
+grant them, operators included.
+
+A limit only stops new homes. A player who has more homes than their limit, because you lowered
+it or they lost a rank, keeps and can use all of them, and can move or delete them.
+
 ## Storage
 
-SQLite (`plugins/XHomes/data.db`) is the default. MySQL and MariaDB are supported for shared
-data; the MySQL driver comes with Spigot and Paper.
+SQLite (`plugins/XHomes/data.db`) is the default. MySQL and MariaDB are supported too; the MySQL
+driver comes with Spigot and Paper.
 
-<!-- TEMPLATE-SAMPLE: players is the sample feature's table; list your own. -->
-Tables (with the default prefix `xhomes_`): `schema_version` and `players`. The schema is
+A home is a place in a world of the server it was set on. Give each server its own database or
+its own `storage.table-prefix`, unless the servers really do share their worlds. A home whose
+world is not loaded stays stored, and its owner is told why it cannot be used.
+
+Tables (with the default prefix `xhomes_`): `schema_version` and `homes`. The schema is
 versioned and migrated on startup. Changes are kept in memory and written in the background, so a
 slow or unreachable database never holds up the game; they are retried until the database is
-back.
+back, and are kept in `pending-writes.bin` meanwhile so that a restart does not lose them.
 
 ## PlaceholderAPI
 
-<!-- TEMPLATE-SAMPLE: joins and first_seen are the sample feature's placeholders. -->
-With PlaceholderAPI installed: `%xhomes_version%`, and for a player `%xhomes_joins%` and
-`%xhomes_first_seen%`.
+With PlaceholderAPI installed:
+
+| Placeholder | Shows |
+|-------------|-------|
+| `%xhomes_homes%` | How many homes the player has |
+| `%xhomes_limit%` | How many they may have (empty while they are offline) |
+| `%xhomes_names%` | The names of their homes, separated by commas |
+| `%xhomes_version%` | The plugin version |
+
+## For developers
+
+xHomes fires Bukkit events, on the main thread (the global region on Folia):
+
+| Event | When |
+|-------|------|
+| `HomeTeleportEvent` | Before a player is teleported to a home; cancellable |
+| `HomeSetEvent` | A new or moved home has been saved; `isCreated()` tells them apart |
+| `HomeDeletedEvent` | A deleted home has been removed from the database |
+
+The last two are fired once the database has the change, so after an outage they can arrive
+late (`isLate()`), when the player may have left.
 
 ## Metrics
 
@@ -202,7 +254,7 @@ the same each time. A jar passed with `-PspigotJar` is checked only when you als
 `-Pe2eSpigotPort` and the matching `...RconPort` properties. CI runs the unit tests only.
 
 Before a release, go through [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md): it lists the
-end-to-end runs and what is checked by hand (an older server, a network with a shared database,
+end-to-end runs and what is checked by hand (an older server, a MySQL or MariaDB database, a permissions plugin,
 PlaceholderAPI, the webhook, bStats and the GitHub workflows).
 
 ## Support

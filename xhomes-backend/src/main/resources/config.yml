@@ -65,11 +65,12 @@ webhooks:
 
 storage:
   # sqlite: a file in this plugin's folder; nothing to set up.
-  # mysql: a MySQL or MariaDB server, to share data between servers.
+  # mysql: a MySQL or MariaDB server. Homes belong to the server they were set on: give each
+  #        server its own database or its own table-prefix, unless the servers share their worlds.
   type: "sqlite"
   # Prefix of every table xHomes creates (letters, digits, underscores).
   table-prefix: "xhomes_"
-  # How often the data is re-read, to pick up changes made on other servers.
+  # How often the data is re-read, to pick up changes made by another server on the same tables.
   refresh-interval-seconds: 30
   # Pause between attempts while the database is unreachable.
   retry-interval-seconds: 10

@@ -6,20 +6,22 @@
 [IMG]https://img.shields.io/github/v/release/pcxgg/xhomes?style=flat-square[/IMG]
 [/CENTER]
 
-TEMPLATE-SAMPLE: What it is, Features, Commands, Permissions and Configuration below describe the sample "seen" feature. Rewrite them for your plugin, then delete this line (BBCode has no comments, so it shows on the page until you do).
 [SIZE=5][B]What it is[/B][/SIZE]
-xHomes remembers when every player joined your server and how often, and lets staff look it up with one command. It works on a single server out of the box, with no database to set up.
+xHomes lets players save the places that matter to them as named homes and teleport back with one command. It works on a single server out of the box, with no database to set up.
 
-On a network, point every server at one MySQL or MariaDB database and the counts are shared.
+You decide how many homes each rank may have: a number for everyone, higher numbers for the ranks you name, each handed out as a permission by whatever permissions plugin you use.
 
 [SIZE=5][B]Features[/B][/SIZE]
 [LIST]
-[*][B]Join history[/B] - how often each player joined, and when they were last online
-[*][B]Lookups[/B] - /xh seen <player> for anyone who has ever joined
-[*][B]Welcome back[/B] - returning players are greeted with their join count
+[*][B]Named homes[/B] - /xh set base where you stand, /xh home base to come back
+[*][B]A default home[/B] - /xh set and /xh home without a name, for players who want just one
+[*][B]A limit per rank[/B] - a number of homes for everyone and a higher one for each rank you name
+[*][B]Ranks are permissions[/B] - works with any permissions plugin, with nothing to hook into
+[*][B]Nothing is taken away[/B] - lowering a limit stops new homes and keeps the ones players have
 [*][B]One jar for Spigot, Paper and Folia[/B] - from 1.21.1 to 26.3
-[*][B]No setup[/B] - SQLite by default; MySQL or MariaDB to share data between servers
-[*][B]Integrations[/B] - PlaceholderAPI placeholders and Discord webhook messages
+[*][B]No setup[/B] - SQLite by default; MySQL or MariaDB if you prefer a database server
+[*][B]Never waits for the database[/B] - changes made while it is unreachable are saved when it is back
+[*][B]Integrations[/B] - PlaceholderAPI placeholders, Discord webhook messages, events for other plugins
 [*][B]Your words[/B] - every message is in messages.yml, in MiniMessage format
 [*][B]Safe reloads[/B] - a broken config.yml never stops the plugin; the last working one is kept
 [/LIST]
@@ -49,26 +51,37 @@ Tested by hand and by an automated end-to-end suite that boots real Paper, Folia
 [SIZE=5][B]Commands[/B][/SIZE] (/xhomes, /xh)
 [CODE]
 /xh help              The commands you may use
-/xh seen <player>     When a player was last online and how often they joined
+/xh home [name]       Teleport to a home (your default home without a name)
+/xh set [name]        Set a home where you stand, or move one here
+/xh delete <name>     Delete a home
+/xh list              Your homes and how many you may have
 /xh info              Version, platform and database state
 /xh reload            Reload config.yml and the messages
 [/CODE]
 
 [SIZE=5][B]Permissions[/B][/SIZE]
 [CODE]
-xhomes.admin     All commands (op)
-xhomes.seen      /xh seen (everyone)
-xhomes.info      /xh info (op)
-xhomes.reload    /xh reload (op)
-xhomes.notify    Told on join when a newer release is out (op)
+xhomes.admin          Every command (op)
+xhomes.home           /xh home (everyone)
+xhomes.set            /xh set (everyone)
+xhomes.delete         /xh delete (everyone)
+xhomes.list           /xh list (everyone)
+xhomes.info           /xh info (op)
+xhomes.reload         /xh reload (op)
+xhomes.notify         Told on join when a newer release is out (op)
+xhomes.limit.<rank>   The number of homes set for that rank (nobody until granted)
+xhomes.bypass         No limit on homes (nobody until granted, operators included)
 [/CODE]
 
 [SIZE=5][B]Configuration[/B][/SIZE]
 [CODE]
 language: "en"
-seen:
-  enabled: true
-  welcome-back: true
+homes:
+  default-name: "home"   # the home /xh set and /xh home mean without a name
+  default-limit: 3       # homes for a player without a rank
+  limits:                # players with xhomes.limit.vip may have 5, and so on
+    vip: 5
+    mvp: 10
 storage:
   type: "sqlite"   # or "mysql" for MySQL and MariaDB
 update-checker:

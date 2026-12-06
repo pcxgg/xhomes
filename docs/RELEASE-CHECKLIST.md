@@ -18,11 +18,19 @@ Tick it off for every release, and note anything you skipped in the release note
 
 - [ ] **An older server.** The jar is compiled against the oldest API the README names (1.21.1)
       but the end-to-end suite runs 26.3 only. Start a 1.21.x Paper server and a 1.21.x Spigot
-      server with the jar: it enables without errors, the commands answer, and a join is stored.
-- [ ] **Shared MySQL from two servers.** With two servers on one database, a change made on one
-      reaches the other within the refresh interval.
+      server with the jar: it enables without errors, the commands answer, a home is
+      set and still there after a restart, and `/xh home` teleports to it.
+- [ ] **MySQL or MariaDB on a real server.** With `storage.type: "mysql"`, homes are set, used and
+      still there after a restart. With two servers on one database and one table prefix, a home
+      set on one counts towards the limit on the other at once and is listed there within the
+      refresh interval.
+- [ ] **A real permissions plugin.** With LuckPerms (or the one the server uses), a group given
+      `xhomes.limit.<rank>` gets that rank's limit, the rank permissions are offered by name, and
+      an operator without them stays at the default limit.
+- [ ] **A second world.** A home set in the Nether or another world teleports there; with that
+      world unloaded or removed, the player is told and the home stays in `/xh list`.
 - [ ] **PlaceholderAPI.** With PlaceholderAPI installed, each of the plugin's placeholders answers
-      (`/papi parse me %xhomes_joins%` <!-- TEMPLATE-SAMPLE: the sample placeholder -->), and the
+      (`/papi parse me %xhomes_homes%`, `%xhomes_limit%`, `%xhomes_names%`), and the
       plugin starts cleanly without PlaceholderAPI too.
 - [ ] **The Discord webhook.** Point `webhooks` at a test channel: one message arrives for each
       event that is switched on, with no mentions, and nothing arrives when it is off.
