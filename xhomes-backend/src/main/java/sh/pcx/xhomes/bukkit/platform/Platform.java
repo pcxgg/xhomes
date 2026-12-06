@@ -61,9 +61,9 @@ public interface Platform {
             return ((PlatformFactory) factory.getDeclaredConstructor().newInstance()).create(plugin, type);
         } catch (ClassNotFoundException | NoSuchMethodException | InstantiationException
                  | IllegalAccessException | LinkageError e) {
-            throw new IllegalStateException("Cannot set up XHomes for " + type.displayName() + ": " + e, e);
+            throw new IllegalStateException("Cannot set up xHomes for " + type.displayName() + ": " + e, e);
         } catch (InvocationTargetException e) {
-            throw new IllegalStateException("Cannot set up XHomes for " + type.displayName() + ": "
+            throw new IllegalStateException("Cannot set up xHomes for " + type.displayName() + ": "
                     + e.getCause(), e.getCause());
         }
     }
