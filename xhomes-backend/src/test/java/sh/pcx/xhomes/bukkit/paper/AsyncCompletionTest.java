@@ -12,17 +12,14 @@ class AsyncCompletionTest {
     private static final String NAMESPACE = "XHomes".toLowerCase(java.util.Locale.ROOT);
     private static final Set<String> LABELS = Set.of("xhomes", "xh");
 
-    // TEMPLATE-SAMPLE: "seen" (the sample feature's subcommand) is only example input here; any
-    // subcommand name will do.
-
     @Test
     void splitsArgumentsAfterTheLabel() {
-        assertArrayEquals(new String[] {"seen", "Al"}, AsyncCompletion.arguments("/xh seen Al", LABELS, NAMESPACE));
+        assertArrayEquals(new String[] {"home", "ba"}, AsyncCompletion.arguments("/xh home ba", LABELS, NAMESPACE));
     }
 
     @Test
     void keepsTheEmptyWordBeingTyped() {
-        assertArrayEquals(new String[] {"seen", ""}, AsyncCompletion.arguments("/xhomes seen ", LABELS, NAMESPACE));
+        assertArrayEquals(new String[] {"home", ""}, AsyncCompletion.arguments("/xhomes home ", LABELS, NAMESPACE));
         assertArrayEquals(new String[] {""}, AsyncCompletion.arguments("/xh ", LABELS, NAMESPACE));
     }
 

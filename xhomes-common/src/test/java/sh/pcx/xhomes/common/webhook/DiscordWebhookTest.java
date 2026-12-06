@@ -28,9 +28,6 @@ import sh.pcx.xhomes.common.config.WebhookSettings;
 import sh.pcx.xhomes.common.config.WebhookSettings.Event;
 import sh.pcx.xhomes.common.service.PluginLog;
 
-// TEMPLATE-SAMPLE: these tests send the sample feature's FIRST_JOIN event. Keep them (escaping,
-// mentions, the queue, failures) and send one of your own events instead.
-
 /** The webhook sender against a local HTTP server standing in for Discord. */
 class DiscordWebhookTest {
 
@@ -106,21 +103,21 @@ class DiscordWebhookTest {
 
     @Test
     void anEmbedIsPostedWithEscapedValuesAndNoMentions() throws InterruptedException {
-        webhook.send(settings(), Event.FIRST_JOIN, Map.of("player", "evil_*name* @everyone\nsecond"));
+        webhook.send(settings(), Event.HOME_SET, Map.of("player", "evil_*name* @everyone\nsecond"));
 
         String body = bodies.poll(5, TimeUnit.SECONDS);
         assertNotNull(body, "posted");
         assertTrue(body.contains("\"allowed_mentions\":{\"parse\":[]}"), body);
-        assertTrue(body.contains("\"title\":\"evil\\\\_\\\\*name\\\\* \\\\@everyone second joined"), body);
+        assertTrue(body.contains("\"title\":\"evil\\\\_\\\\*name\\\\* \\\\@everyone second set a home"), body);
         assertTrue(body.contains("\"color\":3447003"), body);
         assertTrue(body.contains("\"username\":\"xHomes\""), body);
     }
 
     @Test
     void customTemplatesAndColoursAreUsed() throws InterruptedException {
-        WebhookSettings settings = settings("webhooks.first-join.title", "Hello {player} ({unknown})",
-                "webhooks.first-join.color", "#00ff00", "webhooks.username", "");
-        webhook.send(settings, Event.FIRST_JOIN, Map.of("player", "Steve"));
+        WebhookSettings settings = settings("webhooks.home-set.title", "Hello {player} ({unknown})",
+                "webhooks.home-set.color", "#00ff00", "webhooks.username", "");
+        webhook.send(settings, Event.HOME_SET, Map.of("player", "Steve"));
 
         String body = bodies.poll(5, TimeUnit.SECONDS);
         assertNotNull(body);
@@ -131,11 +128,11 @@ class DiscordWebhookTest {
 
     @Test
     void nothingIsSentWhenWebhooksOrTheEventAreOff() throws InterruptedException {
-        webhook.send(settings("webhooks.first-join.enabled", false), Event.FIRST_JOIN, Map.of("player", "Steve"));
+        webhook.send(settings("webhooks.home-set.enabled", false), Event.HOME_SET, Map.of("player", "Steve"));
         WebhookSettings defaults = Settings.read(new ConfigReader(source())).webhooks();
-        assertFalse(defaults.sends(Event.FIRST_JOIN), "off by default");
-        webhook.send(defaults, Event.FIRST_JOIN, Map.of());
-        webhook.send(WebhookSettings.OFF, Event.FIRST_JOIN, Map.of());
+        assertFalse(defaults.sends(Event.HOME_SET), "off by default");
+        webhook.send(defaults, Event.HOME_SET, Map.of());
+        webhook.send(WebhookSettings.OFF, Event.HOME_SET, Map.of());
         assertNull(bodies.poll(300, TimeUnit.MILLISECONDS));
     }
 
@@ -143,39 +140,39 @@ class DiscordWebhookTest {
     void aFailureIsLoggedOnceAndNeverThrown() throws InterruptedException {
         status.set(500);
         WebhookSettings settings = settings();
-        webhook.send(settings, Event.FIRST_JOIN, Map.of("player", "A"));
-        webhook.send(settings, Event.FIRST_JOIN, Map.of("player", "B"));
+        webhook.send(settings, Event.HOME_SET, Map.of("player", "A"));
+        webhook.send(settings, Event.HOME_SET, Map.of("player", "B"));
         assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
         assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
         webhook.close(2000);
         assertEquals(1, warnings.size(), warnings.toString());
-        assertTrue(warnings.get(0).startsWith("Discord answered the first-join webhook with HTTP 500"));
+        assertTrue(warnings.get(0).startsWith("Discord answered the home-set webhook with HTTP 500"));
     }
 
     @Test
     void anUnreachableUrlOnlyWarns() {
         WebhookSettings settings = settings("webhooks.url", "http://127.0.0.1:1/hook");
-        webhook.send(settings, Event.FIRST_JOIN, Map.of("player", "A"));
+        webhook.send(settings, Event.HOME_SET, Map.of("player", "A"));
         webhook.close(10_000);
         assertEquals(1, warnings.size(), warnings.toString());
-        assertTrue(warnings.get(0).startsWith("Could not send the first-join webhook"), warnings.get(0));
+        assertTrue(warnings.get(0).startsWith("Could not send the home-set webhook"), warnings.get(0));
     }
 
     @Test
     void badSettingsAreReportedAndSwitchWebhooksOff() {
         ConfigReader reader = new ConfigReader(source("webhooks.enabled", true, "webhooks.url", "ftp://x",
-                "webhooks.first-join.color", "reddish"));
+                "webhooks.home-set.color", "reddish"));
         WebhookSettings settings = Settings.read(reader).webhooks();
-        assertFalse(settings.sends(Event.FIRST_JOIN));
+        assertFalse(settings.sends(Event.HOME_SET));
         assertEquals(3, reader.problems().size(), reader.problems().toString());
     }
 
     @Test
     void sixHexDigitsAreAColourEvenWhenTheyAreAllDecimalDigits() {
-        assertEquals(0x123456, settings("webhooks.first-join.color", "123456").events().get(Event.FIRST_JOIN).color());
-        assertEquals(0x00FF00, settings("webhooks.first-join.color", "#00ff00").events().get(Event.FIRST_JOIN).color());
-        assertEquals(0x00FF00, settings("webhooks.first-join.color", "00FF00").events().get(Event.FIRST_JOIN).color());
-        assertEquals(3447003, settings("webhooks.first-join.color", "3447003").events().get(Event.FIRST_JOIN).color(),
+        assertEquals(0x123456, settings("webhooks.home-set.color", "123456").events().get(Event.HOME_SET).color());
+        assertEquals(0x00FF00, settings("webhooks.home-set.color", "#00ff00").events().get(Event.HOME_SET).color());
+        assertEquals(0x00FF00, settings("webhooks.home-set.color", "00FF00").events().get(Event.HOME_SET).color());
+        assertEquals(3447003, settings("webhooks.home-set.color", "3447003").events().get(Event.HOME_SET).color(),
                 "a decimal number as Discord writes it");
     }
 

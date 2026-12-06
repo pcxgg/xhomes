@@ -18,9 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-// TEMPLATE-SAMPLE: the entries are the sample feature's join writes. Keep what the tests prove
-// about the file (round trip, atomic write, a bad file set aside) with your own write records.
+import sh.pcx.xhomes.common.model.Home;
 
 /** The on-disk journal of writes the database has not taken yet. */
 class PendingJournalTest {
@@ -40,20 +38,27 @@ class PendingJournalTest {
         return new PendingJournal(file(), () -> NOW);
     }
 
-    private static PendingWrite.RecordJoin join(UUID player, String name, long at) {
-        return new PendingWrite.RecordJoin(player, name, at, new CompletableFuture<>());
+    private static PendingWrite set(UUID player, String name, long at) {
+        return new PendingWrite.SetHome(Home.create(player, name, "wörld ✓", 1.5, 64, -3.25, 90f, -45f, at), 3,
+                new CompletableFuture<>());
+    }
+
+    private static PendingWrite delete(UUID player, String name, long at) {
+        return new PendingWrite.DeleteHome(player, name, at, new CompletableFuture<>());
     }
 
     /** The fields that reach the disk; the futures do not. */
     private static List<String> described(List<PendingWrite> writes) {
-        return writes.stream().map(write -> write instanceof PendingWrite.RecordJoin join
-                ? join.player() + "/" + join.name() + "/" + join.at() : write.describe()).toList();
+        return writes.stream().map(write -> switch (write) {
+            case PendingWrite.SetHome home -> "set " + home.home() + " limit " + home.limit();
+            case PendingWrite.DeleteHome home -> "delete " + home.player() + "/" + home.name() + "/" + home.at();
+        }).toList();
     }
 
     @Test
     void writesComeBackInOrderWithTheirFields() throws IOException {
-        List<PendingWrite> writes = List.of(join(ALICE, "Alice", 1000), join(BOB, "Bøb ✓", 2000),
-                join(ALICE, "Alice", 3000));
+        List<PendingWrite> writes = List.of(set(ALICE, "base", 1000), delete(BOB, "mine", 2000),
+                set(ALICE, "farm", 3000));
         journal().save(writes);
 
         PendingJournal.Loaded loaded = journal().load();
@@ -71,7 +76,7 @@ class PendingJournalTest {
 
     @Test
     void anEmptyQueueDeletesTheFile() throws IOException {
-        journal().save(List.of(join(ALICE, "Alice", 1000)));
+        journal().save(List.of(set(ALICE, "base", 1000)));
         assertTrue(Files.exists(file()));
 
         journal().save(List.of());
@@ -81,18 +86,18 @@ class PendingJournalTest {
 
     @Test
     void theFileIsWrittenThroughATemporaryFileThatDoesNotStayBehind() throws IOException {
-        journal().save(List.of(join(ALICE, "Alice", 1000)));
-        journal().save(List.of(join(BOB, "Bob", 2000)));
+        journal().save(List.of(set(ALICE, "base", 1000)));
+        journal().save(List.of(delete(BOB, "mine", 2000)));
 
         try (Stream<Path> files = Files.list(folder)) {
             assertEquals(List.of(PendingJournal.FILE_NAME), files.map(p -> p.getFileName().toString()).toList());
         }
-        assertEquals(List.of(BOB + "/Bob/2000"), described(journal().load().writes()));
+        assertEquals(List.of("delete " + BOB + "/mine/2000"), described(journal().load().writes()));
     }
 
     @Test
     void aTruncatedFileIsSetAsideAndReportedInsteadOfFailingTheStart() throws IOException {
-        journal().save(List.of(join(ALICE, "Alice", 1000), join(BOB, "Bob", 2000)));
+        journal().save(List.of(set(ALICE, "base", 1000), delete(BOB, "mine", 2000)));
         byte[] whole = Files.readAllBytes(file());
         Files.write(file(), Arrays.copyOf(whole, whole.length - 5));
 
@@ -151,7 +156,7 @@ class PendingJournalTest {
 
     @Test
     void theNoneJournalKeepsNothing() throws IOException {
-        PendingJournal.NONE.save(List.of(join(ALICE, "Alice", 1000)));
+        PendingJournal.NONE.save(List.of(set(ALICE, "base", 1000)));
         assertEquals(List.of(), PendingJournal.NONE.load().writes());
         assertFalse(PendingJournal.NONE.enabled());
     }

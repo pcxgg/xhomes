@@ -22,8 +22,10 @@ permissions:
       xhomes.reload: true
       xhomes.info: true
       xhomes.notify: true
-      # TEMPLATE-SAMPLE: the sample feature's permission.
-      xhomes.seen: true
+      xhomes.home: true
+      xhomes.set: true
+      xhomes.delete: true
+      xhomes.list: true
   xhomes.reload:
     description: /xhomes reload
     default: op
@@ -33,7 +35,21 @@ permissions:
   xhomes.notify:
     description: Told on join when a newer xHomes release is available
     default: op
-  # TEMPLATE-SAMPLE: the sample feature's permission.
-  xhomes.seen:
-    description: /xhomes seen (when a player was last online)
+  xhomes.home:
+    description: /xhomes home (teleport to one of your homes)
     default: true
+  xhomes.set:
+    description: /xhomes set (set or move a home)
+    default: true
+  xhomes.delete:
+    description: /xhomes delete (delete one of your homes)
+    default: true
+  xhomes.list:
+    description: /xhomes list (list your homes)
+    default: true
+  # Not a child of xhomes.admin, so that operators do not get it silently.
+  xhomes.bypass:
+    description: No limit on the number of homes. Not given to operators; grant it explicitly.
+    default: false
+  # The ranks of homes.limits in config.yml become permissions xhomes.limit.<rank> (default:
+  # nobody) when the plugin starts and on reload; they cannot be listed here.

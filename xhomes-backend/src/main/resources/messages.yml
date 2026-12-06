@@ -11,8 +11,8 @@ no-permission: "<red>You don't have permission to do that."
 unknown-subcommand: "<red>Unknown subcommand. Use <white>/<label> help</white>."
 # <usage>: the subcommand's syntax.
 usage: "<red>Usage: <white><usage>"
-# <player>: the name that was looked up. TEMPLATE-SAMPLE: worded for the sample "seen" feature.
-player-not-found: "<red>No player called <white><player></white> has been seen here."
+# Sent to the console for a subcommand that needs a player's position.
+players-only: "<red>Only players can use this."
 # <error>: what went wrong.
 storage-error: "<red>The database could not be read: <error>"
 
@@ -22,8 +22,10 @@ help-header: "<gold><bold>xHomes</bold></gold> <gray>v<version>"
 help-entry: "<yellow><usage></yellow> <gray>- <description>"
 help-reload: "Reload config.yml and the messages"
 help-info: "Show the version, platform and database state"
-# TEMPLATE-SAMPLE: the sample feature's help line.
-help-seen: "Show when a player was last online"
+help-home: "Teleport to one of your homes"
+help-set: "Set a home where you stand, or move one here"
+help-delete: "Delete one of your homes"
+help-list: "List your homes"
 
 reload-done: "<green>xHomes reloaded."
 # <problem>: a setting that was replaced by its default.
@@ -40,8 +42,8 @@ info-state-connected: "connected"
 info-state-loading: "loading"
 info-state-disconnected: "not connected"
 info-state-failing: "failing, retrying"
-# <players>: players in the cache, <pending>: changes not yet saved.
-info-data: "<gray>Players: <white><players></white>, unsaved changes: <white><pending>"
+# <homes>: homes in the cache, <pending>: changes not yet saved.
+info-data: "<gray>Homes: <white><homes></white>, unsaved changes: <white><pending>"
 # <error>: the last database error.
 info-error: "<red>Last error: <error>"
 # <updates>, <metrics>, <webhooks>: state-on or state-off.
@@ -53,14 +55,30 @@ info-features: "<gray>Update checker: <white><updates></white>, metrics: <white>
 # running one, <url>: where to download it.
 update-available: "<gold>xHomes <white><latest></white> is available; this server runs <version>. <gray><url>"
 
-# ---------------------------------------------------------------- seen (TEMPLATE-SAMPLE)
+# ---------------------------------------------------------------- homes
 
-# Sent to a returning player. <player>, <joins>: how often they joined, this time included.
-welcome-back: "<green>Welcome back, <player>! This is join number <joins>."
-# <player>, <joins>, <first>: how long ago they first joined.
-seen-online: "<yellow><player></yellow> <gray>is online now; joined <white><joins></white> times, first <first> ago."
-# <player>, <joins>, <time>: how long ago they last joined.
-seen-offline: "<yellow><player></yellow> <gray>was last seen <white><time></white> ago; joined <white><joins></white> times."
+# In all of these: <home>: the home's name, <count>: how many homes the player has,
+# <limit>: how many they may have (a number, or the home-limit-unlimited word).
+
+# A new home was set.
+home-set: "<green>Home <white><home></white> set. <gray>(<count>/<limit>)"
+# A home the player already had was moved to where they stand.
+home-moved: "<green>Home <white><home></white> moved here."
+home-limit-reached: "<red>You have <count> of <limit> homes. Delete one before setting another."
+# Shown as <limit> for a player without a limit.
+home-limit-unlimited: "unlimited"
+home-invalid-name: "<red>A home name is up to 32 letters, digits, - or _."
+home-not-found: "<red>You have no home called <white><home></white>."
+# <label>: the command as typed.
+home-none: "<gray>You have no homes yet. Set one with <white>/<label> set <name></white>."
+# <homes>: the names, separated by commas.
+home-list: "<gold>Your homes <gray>(<count>/<limit>)</gray>: <white><homes>"
+home-deleted: "<green>Home <white><home></white> deleted."
+home-teleported: "<green>Welcome to <white><home></white>."
+# <world>: the name of the world the home is in.
+home-world-missing: "<red>Your home <white><home></white> is in the world <white><world></white>, which is not loaded on this server."
+# Homes have not been read from the database yet (just after a start, or while it is unreachable).
+home-unavailable: "<red>Homes are not available right now. Try again in a moment."
 
 # ---------------------------------------------------------------- units
 

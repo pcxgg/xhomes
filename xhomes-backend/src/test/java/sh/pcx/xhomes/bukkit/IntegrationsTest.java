@@ -9,18 +9,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import sh.pcx.xhomes.bukkit.placeholder.XHomesExpansion;
-import sh.pcx.xhomes.common.storage.SqlDataStorage;
-
-// TEMPLATE-SAMPLE: the webhook tests post the sample feature's first-join event, and the expansion
-// test asks for its joins placeholder. Keep the tests; point them at your own event and
-// placeholder.
 
 /**
  * The optional integrations: the PlaceholderAPI expansion, the update notice, the Discord
@@ -69,7 +63,8 @@ class IntegrationsTest extends PluginTestSupport {
         assertEquals("Supatuck", expansion.getAuthor());
         assertEquals(plugin.getPluginMeta().getVersion(), expansion.getVersion());
         assertTrue(expansion.persist());
-        assertEquals("1", expansion.onRequest(alice, "joins"));
+        assertEquals("0", expansion.onRequest(alice, "homes"));
+        assertEquals("3", expansion.onRequest(alice, "limit"));
         assertEquals(plugin.getPluginMeta().getVersion(), expansion.onRequest(null, "version"));
         assertNull(expansion.onRequest(alice, "no_such_placeholder"));
     }
@@ -111,46 +106,31 @@ class IntegrationsTest extends PluginTestSupport {
     }
 
     @Test
-    void aFirstJoinIsPostedToTheWebhookOnce() throws Exception {
+    void aNewHomeIsPostedToTheWebhookOnceAndAMoveIsNot() throws Exception {
         String base = startHttp("{}");
         restartWithConfig(config -> config
                 .replace("webhooks:\n  enabled: false", "webhooks:\n  enabled: true")
                 .replace("  url: \"\"", "  url: \"" + base + "/hook\""));
 
         PlayerMock alice = server.addPlayer("Alice");
-        String body = posts.poll(5, TimeUnit.SECONDS);
-        assertTrue(body != null && body.contains("\"title\":\"Alice joined for the first time\""), body);
-
-        alice.disconnect();
-        alice.reconnect();
-        assertNull(posts.poll(500, TimeUnit.MILLISECONDS), "a returning player is not posted");
-    }
-
-    @Test
-    void aKnownPlayerTheCacheDoesNotHoldYetIsNotPostedAsAFirstJoin() throws Exception {
-        String base = startHttp("{}");
-        restartWithConfig(config -> config
-                .replace("webhooks:\n  enabled: false", "webhooks:\n  enabled: true")
-                .replace("  url: \"\"", "  url: \"" + base + "/hook\""));
-        // Bob joined before, through another server sharing the database; this server's cache
-        // does not hold him until its next refresh.
-        UUID bobId = UUID.randomUUID();
-        SqlDataStorage other = new SqlDataStorage(plugin.settings().storage(), plugin.getDataFolder().toPath(), false,
-                line -> { }, "other-server");
-        other.init();
-        other.recordJoin(bobId, "Bob", 1000);
-        other.close();
-
-        server.addPlayer(new PlayerMock(server, "Bob", bobId));
+        alice.performCommand("xh set base");
         awaitSaved();
-        await("the stored join", () -> plugin.data().player(bobId).map(r -> r.joins() == 2).orElse(false));
+        server.getScheduler().performTicks(2);
+        String body = posts.poll(5, TimeUnit.SECONDS);
+        assertTrue(body != null && body.contains("\"title\":\"Alice set a home\"")
+                && body.contains("set the home **base** in world."), body);
 
-        assertNull(posts.poll(500, TimeUnit.MILLISECONDS), "Bob is not new");
+        alice.performCommand("xh set base");
+        awaitSaved();
+        server.getScheduler().performTicks(2);
+        assertNull(posts.poll(500, TimeUnit.MILLISECONDS), "a moved home is not posted");
     }
 
     @Test
     void webhooksAreOffByDefault() throws InterruptedException {
-        server.addPlayer("Alice");
+        server.addPlayer("Alice").performCommand("xh set base");
+        awaitSaved();
+        server.getScheduler().performTicks(2);
         assertFalse(plugin.settings().webhooks().enabled());
         assertNull(posts.poll(200, TimeUnit.MILLISECONDS));
     }

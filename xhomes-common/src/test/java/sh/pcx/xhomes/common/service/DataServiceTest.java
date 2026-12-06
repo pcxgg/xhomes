@@ -14,31 +14,29 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import sh.pcx.xhomes.common.model.PlayerRecord;
+import sh.pcx.xhomes.common.model.Home;
+import sh.pcx.xhomes.common.model.HomeLimits;
+import sh.pcx.xhomes.common.service.DataService.SavedChange;
+import sh.pcx.xhomes.common.service.DataService.SetOutcome;
 import sh.pcx.xhomes.common.storage.DataStorage;
 import sh.pcx.xhomes.common.storage.StorageException;
-
-// TEMPLATE-SAMPLE: these tests drive the service through the sample feature's join write and
-// PlayerRecord. Keep what they prove (the queue, retries, refresh, close, read-only, the stored
-// outcome) and port them to your own writes.
 
 /** The cache and write queue, against an in-memory storage that can be switched off. */
 class DataServiceTest {
 
     private static final UUID ALICE = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID BOB = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
     /**
-     * A storage whose rows live in a map; {@code down} makes every call fail. Its clock is the
-     * test's plus {@code ahead}.
+     * A storage whose rows live in a map and follow the contract of the real one; {@code down}
+     * makes every call fail. Its clock is the test's plus {@code ahead}.
      */
     final class FakeStorage implements DataStorage {
-        final Map<UUID, PlayerRecord> rows = new LinkedHashMap<>();
+        final Map<UUID, Map<String, Home>> rows = new LinkedHashMap<>();
         boolean down;
         boolean writesDown;
         long ahead;
@@ -47,6 +45,10 @@ class DataServiceTest {
             if (down) {
                 throw new StorageException("database down");
             }
+        }
+
+        void put(Home home) {
+            rows.computeIfAbsent(home.owner(), owner -> new java.util.TreeMap<>()).put(home.name(), home);
         }
 
         @Override
@@ -61,36 +63,49 @@ class DataServiceTest {
         }
 
         @Override
-        public List<PlayerRecord> loadPlayers() throws StorageException {
+        public List<Home> loadHomes() throws StorageException {
             check();
-            return new ArrayList<>(rows.values());
+            List<Home> all = new ArrayList<>();
+            rows.values().forEach(homes -> all.addAll(homes.values()));
+            return all;
         }
 
         @Override
-        public Optional<PlayerRecord> findPlayer(UUID uuid) throws StorageException {
+        public List<Home> loadHomes(UUID owner) throws StorageException {
             check();
-            return Optional.ofNullable(rows.get(uuid));
+            return List.copyOf(rows.getOrDefault(owner, Map.of()).values());
         }
 
         @Override
-        public Optional<PlayerRecord> findPlayer(String name) throws StorageException {
-            check();
-            return rows.values().stream().filter(r -> r.name().equalsIgnoreCase(name)).findFirst();
-        }
-
-        @Override
-        public PlayerRecord recordJoin(UUID uuid, String name, long at) throws StorageException {
+        public List<Home> setHome(Home home, int limit) throws StorageException {
             check();
             if (writesDown) {
                 throw new StorageException("read-only database");
             }
-            PlayerRecord old = rows.get(uuid);
-            if (old == null) {
-                rows.put(uuid, PlayerRecord.firstJoin(uuid, name, at));
-            } else if (old.lastSeen() < at) {
-                rows.put(uuid, old.withJoin(name, at));
+            Map<String, Home> homes = rows.computeIfAbsent(home.owner(), owner -> new java.util.TreeMap<>());
+            Home old = homes.get(home.name());
+            if (old != null) {
+                if (old.updatedAt() <= home.updatedAt()) {
+                    homes.put(home.name(), old.movedTo(home));
+                }
+            } else if (HomeLimits.allowsAnother(limit, homes.size())) {
+                homes.put(home.name(), home);
             }
-            return rows.get(uuid);
+            return loadHomes(home.owner());
+        }
+
+        @Override
+        public List<Home> deleteHome(UUID owner, String name, long at) throws StorageException {
+            check();
+            if (writesDown) {
+                throw new StorageException("read-only database");
+            }
+            Map<String, Home> homes = rows.getOrDefault(owner, new java.util.TreeMap<>());
+            Home old = homes.get(name);
+            if (old != null && old.updatedAt() <= at) {
+                homes.remove(name);
+            }
+            return loadHomes(owner);
         }
 
         @Override
@@ -148,73 +163,143 @@ class DataServiceTest {
         }
     }
 
+    private Home home(UUID owner, String name) {
+        return Home.create(owner, name, "world", 1, 64, 1, 0, 0, clock.get());
+    }
+
+    private static List<String> names(List<Home> homes) {
+        return homes.stream().map(Home::name).toList();
+    }
+
+    private List<String> stored(UUID owner) {
+        return List.copyOf(storage.rows.getOrDefault(owner, Map.of()).keySet());
+    }
+
     @Test
     void theCacheIsLoadedFromTheDatabaseOnTheFirstRound() {
-        storage.rows.put(ALICE, new PlayerRecord(ALICE, "Alice", 4, 1, 2));
+        storage.put(home(ALICE, "base"));
         service.start();
         runStorageThread();
 
         assertTrue(service.status().loaded());
-        assertEquals(4, service.player("alice").orElseThrow().joins());
+        assertEquals(List.of("base"), names(service.homes(ALICE)));
+        assertEquals(1, service.status().cached());
+        assertTrue(service.home(ALICE, "base").isPresent());
+        assertTrue(service.home(ALICE, "other").isEmpty());
+        assertEquals(List.of(), service.homes(BOB));
     }
 
     @Test
-    void aJoinIsInTheCacheAtOnceAndInTheDatabaseAfterTheNextRound() {
+    void aHomeIsInTheCacheAtOnceAndInTheDatabaseAfterTheNextRound() {
         service.start();
         runStorageThread();
 
-        DataService.Join join = service.recordJoin(ALICE, "Alice", clock.get());
-        assertEquals(1, join.cached().joins());
+        DataService.HomeSet set = service.setHome(home(ALICE, "base"), 3);
+        assertEquals(SetOutcome.CREATED, set.cached());
+        assertEquals(List.of("base"), names(service.homes(ALICE)));
         assertEquals(1, service.status().pendingWrites());
-        assertFalse(join.stored().isDone(), "decided by the database");
+        assertFalse(set.stored().isDone(), "decided by the database");
 
         runStorageThread();
         assertEquals(0, service.status().pendingWrites());
-        assertEquals(1, storage.rows.get(ALICE).joins());
-        assertEquals(1, join.stored().join().orElseThrow().joins());
+        assertEquals(List.of("base"), stored(ALICE));
+        assertEquals(Optional.of(SetOutcome.CREATED), set.stored().join());
     }
 
     @Test
-    void aKnownPlayerTheCacheDoesNotHoldYetIsNotTakenForANewOne() {
-        // Alice is in the database, but joins before the cache was loaded (or on a second
-        // server sharing the database, before its next refresh).
-        storage.rows.put(ALICE, new PlayerRecord(ALICE, "Alice", 4, 1, 2));
-
-        DataService.Join join = service.recordJoin(ALICE, "Alice", clock.get());
-        assertEquals(1, join.cached().joins(), "the cache cannot know better");
-
+    void homesAreKeptSortedAndSettingOneAgainMovesIt() {
         service.start();
         runStorageThread();
-        assertEquals(5, join.stored().join().orElseThrow().joins(), "the database can");
-        assertEquals(5, service.player(ALICE).orElseThrow().joins(), "and corrects the cache");
+        service.setHome(home(ALICE, "mine"), 3);
+        service.setHome(home(ALICE, "base"), 3);
+        clock.addAndGet(5_000);
+
+        DataService.HomeSet moved = service.setHome(Home.create(ALICE, "mine", "nether", 9, 9, 9, 0, 0, clock.get()), 3);
+        runStorageThread();
+
+        assertEquals(SetOutcome.MOVED, moved.cached());
+        assertEquals(Optional.of(SetOutcome.MOVED), moved.stored().join());
+        assertEquals(List.of("base", "mine"), names(service.homes(ALICE)));
+        assertEquals("nether", service.home(ALICE, "mine").orElseThrow().world());
+        assertEquals("nether", storage.rows.get(ALICE).get("mine").world());
     }
 
     @Test
-    void aJoinTheDatabaseCannotTakeClaimsNothingAboutTheHistory() {
+    void aHomeOverTheLimitTheCacheKnowsIsRefusedAtOnceAndNothingIsQueued() {
+        service.start();
+        runStorageThread();
+        service.setHome(home(ALICE, "a"), 1);
+
+        DataService.HomeSet refused = service.setHome(home(ALICE, "b"), 1);
+
+        assertEquals(SetOutcome.LIMIT_REACHED, refused.cached());
+        assertEquals(Optional.of(SetOutcome.LIMIT_REACHED), refused.stored().join());
+        assertEquals(1, service.status().pendingWrites(), "only the first home");
+        assertEquals(SetOutcome.MOVED, service.setHome(home(ALICE, "a"), 1).cached(), "moving is not one more home");
+        assertEquals(SetOutcome.CREATED, service.setHome(home(ALICE, "b"), HomeLimits.UNLIMITED).cached());
+    }
+
+    @Test
+    void aHomeTheCacheAllowsButTheDatabaseRefusesIsTakenBackOutOfTheCache() {
+        // Alice set her one home on another server sharing the database; this server's cache
+        // does not hold it until its next refresh.
+        service.start();
+        runStorageThread();
+        storage.put(home(ALICE, "elsewhere"));
+        List<SavedChange> announced = new ArrayList<>();
+        service.onChangeSaved(announced::add);
+
+        DataService.HomeSet set = service.setHome(home(ALICE, "base"), 1);
+        assertEquals(SetOutcome.CREATED, set.cached(), "the cache cannot know better");
+
+        runStorageThread();
+        assertEquals(Optional.of(SetOutcome.LIMIT_REACHED), set.stored().join(), "the database can");
+        assertEquals(List.of("elsewhere"), names(service.homes(ALICE)), "and corrects the cache");
+        assertEquals(List.of(), announced, "nothing was saved, so nothing is announced");
+    }
+
+    @Test
+    void aDeletedHomeLeavesTheCacheAtOnceAndTheDatabaseAfterTheNextRound() {
+        service.start();
+        runStorageThread();
+        service.setHome(home(ALICE, "base"), 3);
+        runStorageThread();
+
+        assertTrue(service.deleteHome(ALICE, "base", clock.get()));
+        assertEquals(List.of(), service.homes(ALICE));
+        assertEquals(0, service.status().cached());
+        runStorageThread();
+
+        assertEquals(List.of(), stored(ALICE));
+        assertFalse(service.deleteHome(ALICE, "base", clock.get()), "no such home any more");
+        assertEquals(0, service.status().pendingWrites(), "and nothing queued for it");
+    }
+
+    @Test
+    void aHomeTheDatabaseCannotTakeIsAnsweredAsUnknown() {
         storage.down = true;
         service.start();
         runStorageThread();
 
-        DataService.Join join = service.recordJoin(ALICE, "Alice", clock.get());
-        assertEquals(Optional.empty(), join.stored().getNow(null), "answered at once while the database is failing");
+        DataService.HomeSet set = service.setHome(home(ALICE, "base"), 3);
+        assertEquals(Optional.empty(), set.stored().getNow(null), "answered at once while the database is failing");
 
-        DataService.Join beforeTheFailureWasKnown = new DataService(storage, executor, clock::get, PluginLog.NONE,
-                new DataService.Options(false, 30_000, 10_000), PendingJournal.NONE)
-                .recordJoin(ALICE, "Alice", clock.get());
+        DataService.HomeSet beforeTheFailureWasKnown = new DataService(storage, executor, clock::get, PluginLog.NONE,
+                new DataService.Options(false, 30_000, 10_000), PendingJournal.NONE).setHome(home(ALICE, "base"), 3);
         runStorageThread();
         assertEquals(Optional.empty(), beforeTheFailureWasKnown.stored().getNow(null),
                 "answered when the first attempt fails");
-        assertEquals(1, service.status().pendingWrites(), "the join itself stays queued");
+        assertEquals(1, service.status().pendingWrites(), "the home itself stays queued");
     }
 
     @Test
     void writesStillQueuedAtShutdownLeaveTheirOutcomeUnknown() {
         storage.down = true;
-        DataService.Join join = service.recordJoin(ALICE, "Alice", clock.get());
+        DataService.HomeSet set = service.setHome(home(ALICE, "base"), 3);
 
         service.close();
 
-        assertEquals(Optional.empty(), join.stored().getNow(null));
+        assertEquals(Optional.empty(), set.stored().getNow(null));
     }
 
     @Test
@@ -223,11 +308,11 @@ class DataServiceTest {
         runStorageThread();
         storage.down = true;
 
-        service.recordJoin(ALICE, "Alice", clock.get());
+        service.setHome(home(ALICE, "base"), 3);
         runStorageThread();
         assertEquals(1, service.status().pendingWrites());
         assertFalse(service.status().healthy());
-        assertEquals(1, service.player(ALICE).orElseThrow().joins(), "the cache keeps serving the change");
+        assertEquals(List.of("base"), names(service.homes(ALICE)), "the cache keeps serving the change");
 
         storage.down = false;
         service.maintenance();
@@ -237,7 +322,7 @@ class DataServiceTest {
         service.maintenance();
         assertEquals(0, service.status().pendingWrites());
         assertTrue(service.status().healthy());
-        assertEquals(1, storage.rows.get(ALICE).joins());
+        assertEquals(List.of("base"), stored(ALICE));
     }
 
     @Test
@@ -245,67 +330,51 @@ class DataServiceTest {
         service.start();
         runStorageThread();
         storage.writesDown = true;
-        storage.rows.put(ALICE, new PlayerRecord(ALICE, "Alice", 0, 0, 0));
+        storage.put(home(BOB, "bobs"));
 
-        service.recordJoin(ALICE, "Alice", clock.get());
+        service.setHome(home(ALICE, "base"), 3);
         clock.addAndGet(30_000);
         service.maintenance();
 
         assertEquals(1, service.status().pendingWrites());
-        assertEquals(1, service.player(ALICE).orElseThrow().joins(), "the queued change wins over the database");
+        assertEquals(List.of("base"), names(service.homes(ALICE)), "the queued change wins over the database");
+        assertEquals(List.of("bobs"), names(service.homes(BOB)), "everyone else is refreshed");
+    }
+
+    @Test
+    void aRefreshDropsHomesThatWereDeletedOnAnotherServer() {
+        storage.put(home(ALICE, "a"));
+        storage.put(home(ALICE, "b"));
+        storage.put(home(BOB, "only"));
+        service.start();
+        runStorageThread();
+
+        storage.rows.get(ALICE).remove("a");
+        storage.rows.remove(BOB);
+        clock.addAndGet(30_000);
+        service.maintenance();
+
+        assertEquals(List.of("b"), names(service.homes(ALICE)));
+        assertEquals(List.of(), service.homes(BOB));
     }
 
     @Test
     void writesQueuedAtShutdownAreWrittenByClose() {
         service.start();
         runStorageThread();
-        service.recordJoin(ALICE, "Alice", clock.get());
+        service.setHome(home(ALICE, "base"), 3);
 
         service.close();
 
-        assertEquals(1, storage.rows.get(ALICE).joins());
-    }
-
-    @Test
-    void anUnknownNameIsLookedUpInTheDatabase() {
-        service.start();
-        runStorageThread();
-        storage.rows.put(ALICE, new PlayerRecord(ALICE, "Alice", 2, 1, 2));
-
-        CompletableFuture<Optional<PlayerRecord>> future = service.findPlayer("ALICE");
-        assertFalse(future.isDone(), "answered on the storage thread");
-        runStorageThread();
-        assertEquals(2, future.join().orElseThrow().joins());
-    }
-
-    @Test
-    void aLookupWhileDisconnectedFailsInsteadOfHanging() {
-        storage.down = true;
-        service.start();
-        runStorageThread();
-
-        CompletableFuture<Optional<PlayerRecord>> future = service.findPlayer("Bob");
-        runStorageThread();
-        assertThrows(CompletionException.class, future::join);
+        assertEquals(List.of("base"), stored(ALICE));
     }
 
     @Test
     void aReadOnlyServiceRefusesWrites() {
         DataService readOnly = new DataService(storage, executor, clock::get, PluginLog.NONE,
                 new DataService.Options(true, 30_000, 10_000), PendingJournal.NONE);
-        assertThrows(IllegalStateException.class, () -> readOnly.recordJoin(ALICE, "Alice", 1));
-    }
-
-    @Test
-    void namesAreCompletedFromTheCache() {
-        service.start();
-        runStorageThread();
-        service.recordJoin(ALICE, "Alice", 1);
-        service.recordJoin(UUID.randomUUID(), "albert", 1);
-        service.recordJoin(UUID.randomUUID(), "Bob", 1);
-
-        assertEquals(List.of("albert", "Alice"), service.namesStartingWith("AL", 10));
-        assertEquals(List.of("albert"), service.namesStartingWith("al", 1));
+        assertThrows(IllegalStateException.class, () -> readOnly.setHome(home(ALICE, "base"), 3));
+        assertThrows(IllegalStateException.class, () -> readOnly.deleteHome(ALICE, "base", 1));
     }
 
     @Test
@@ -315,7 +384,7 @@ class DataServiceTest {
         journalled.start();
         runStorageThread();
 
-        journalled.recordJoin(ALICE, "Alice", clock.get());
+        journalled.setHome(home(ALICE, "base"), 3);
         assertFalse(Files.exists(journal().file()), "not before the storage thread's round");
         runStorageThread();
 
@@ -324,14 +393,20 @@ class DataServiceTest {
 
     @Test
     void aRestartDuringAnOutageReplaysTheJournalAndWritesItOnceTheDatabaseIsBack() {
-        storage.down = true;
-        List<String> firstRun = new ArrayList<>();
-        DataService before = journalled(firstRun);
+        storage.put(home(ALICE, "old"));
+        DataService before = journalled(new ArrayList<>());
         before.start();
         runStorageThread();
-        before.recordJoin(ALICE, "Alice", clock.get());
+        storage.down = true;
+        List<String> firstRun = new ArrayList<>();
+        before = journalled(firstRun);
+        before.start();
+        runStorageThread();
+        before.setHome(home(ALICE, "base"), 3);
+        before.setHome(home(ALICE, "old"), 3);
+        before.deleteHome(ALICE, "old", clock.get());
         before.close();
-        assertTrue(firstRun.stream().anyMatch(line -> line.startsWith("WARN 1 change(s)")
+        assertTrue(firstRun.stream().anyMatch(line -> line.startsWith("WARN 3 change(s)")
                 && line.contains("saved to " + PendingJournal.FILE_NAME)), String.valueOf(firstRun));
         assertTrue(Files.exists(journal().file()));
 
@@ -339,14 +414,14 @@ class DataServiceTest {
         DataService after = journalled(secondRun);
         after.start();
         assertTrue(secondRun.stream().anyMatch(line -> line.contains("read back from")), String.valueOf(secondRun));
-        assertEquals(1, after.player(ALICE).orElseThrow().joins(), "the cache has the join before the database");
-        assertEquals(1, after.status().pendingWrites());
+        assertEquals(List.of("base"), names(after.homes(ALICE)), "the cache has the changes before the database");
+        assertEquals(3, after.status().pendingWrites());
 
         storage.down = false;
         clock.addAndGet(10_000);
         runStorageThread();
 
-        assertEquals(1, storage.rows.get(ALICE).joins());
+        assertEquals(List.of("base"), stored(ALICE));
         assertEquals(0, after.status().pendingWrites());
         assertFalse(Files.exists(journal().file()), "deleted once the queue is empty");
     }
@@ -372,11 +447,11 @@ class DataServiceTest {
         journalled.start();
         runStorageThread();
 
-        journalled.recordJoin(ALICE, "Alice", clock.get());
+        journalled.setHome(home(ALICE, "base"), 3);
         runStorageThread();
         journalled.close();
 
-        assertEquals(1, storage.rows.get(ALICE).joins());
+        assertEquals(List.of("base"), stored(ALICE));
         assertFalse(Files.exists(journal().file()));
     }
 
@@ -387,10 +462,6 @@ class DataServiceTest {
         runStorageThread();
 
         assertEquals(clock.get() + 90_000, service.now());
-
-        service.recordJoin(ALICE, "Alice", service.now());
-        runStorageThread();
-        assertEquals(clock.get() + 90_000, storage.rows.get(ALICE).lastSeen(), "stamped on the database clock");
     }
 
     @Test
@@ -403,53 +474,55 @@ class DataServiceTest {
     }
 
     @Test
-    void aServerWhoseClockIsBehindStillCountsAJoinAfterOneStampedByAServerAhead() {
-        // Another server, its clock 90 seconds ahead of this one's, stamped Alice's first join
-        // just now. With this server's own clock the next join would be "earlier" and not counted.
-        storage.ahead = 90_000;
-        storage.rows.put(ALICE, PlayerRecord.firstJoin(ALICE, "Alice", clock.get() + 90_000 - 5_000));
+    void aHomeSavedAtOnceIsAnnouncedOnceAsCreatedAndNotLate() {
+        List<SavedChange> announced = new ArrayList<>();
+        service.onChangeSaved(announced::add);
         service.start();
         runStorageThread();
 
-        clock.addAndGet(1_000);
-        long at = service.now();
-        DataService.Join join = service.recordJoin(ALICE, "Alice", at);
-        runStorageThread();
-
-        PlayerRecord stored = join.stored().join().orElseThrow();
-        assertEquals(2, stored.joins());
-        assertFalse(stored.isFirstJoin(at));
-    }
-
-    @Test
-    void aJoinSavedAtOnceIsAnnouncedOnceAsNotLate() {
-        List<DataService.SavedJoin> announced = new ArrayList<>();
-        service.onJoinSaved(announced::add);
-        service.start();
-        runStorageThread();
-
-        service.recordJoin(ALICE, "Alice", clock.get());
+        service.setHome(home(ALICE, "base"), 3);
         runStorageThread();
         clock.addAndGet(60_000);
         runStorageThread();
         service.maintenance();
 
         assertEquals(1, announced.size());
-        assertTrue(announced.get(0).firstJoin());
-        assertFalse(announced.get(0).late());
+        SavedChange.HomeSaved saved = (SavedChange.HomeSaved) announced.get(0);
+        assertEquals("base", saved.home().name());
+        assertTrue(saved.created());
+        assertFalse(saved.late());
     }
 
     @Test
-    void aJoinSavedAfterAnOutageIsAnnouncedOnceWhenSaved() {
-        List<DataService.SavedJoin> announced = new ArrayList<>();
-        service.onJoinSaved(announced::add);
+    void aMoveAndADeletionAreAnnouncedAsWhatTheyAre() {
+        List<SavedChange> announced = new ArrayList<>();
+        service.onChangeSaved(announced::add);
+        service.start();
+        runStorageThread();
+        service.setHome(home(ALICE, "base"), 3);
+        runStorageThread();
+        clock.addAndGet(1_000);
+
+        service.setHome(home(ALICE, "base"), 3);
+        service.deleteHome(ALICE, "base", clock.get());
+        runStorageThread();
+
+        assertEquals(3, announced.size());
+        assertFalse(((SavedChange.HomeSaved) announced.get(1)).created(), "a move");
+        assertEquals(new SavedChange.HomeDeleted(ALICE, "base", false), announced.get(2));
+    }
+
+    @Test
+    void aHomeSavedAfterAnOutageIsAnnouncedOnceWhenSaved() {
+        List<SavedChange> announced = new ArrayList<>();
+        service.onChangeSaved(announced::add);
         storage.down = true;
         service.start();
         runStorageThread();
 
-        DataService.Join join = service.recordJoin(ALICE, "Alice", clock.get());
+        DataService.HomeSet set = service.setHome(home(ALICE, "base"), 3);
         runStorageThread();
-        assertEquals(Optional.empty(), join.stored().getNow(null));
+        assertEquals(Optional.empty(), set.stored().getNow(null));
         assertEquals(List.of(), announced, "nothing is known yet");
 
         storage.down = false;
@@ -459,40 +532,66 @@ class DataServiceTest {
         service.maintenance();
 
         assertEquals(1, announced.size(), "once, when saved");
-        assertTrue(announced.get(0).firstJoin());
-        assertTrue(announced.get(0).late());
-        assertEquals(Optional.empty(), join.stored().join(), "the joining player's answer stays the first one");
+        SavedChange.HomeSaved saved = (SavedChange.HomeSaved) announced.get(0);
+        assertTrue(saved.created());
+        assertTrue(saved.late());
+        assertEquals(Optional.empty(), set.stored().join(), "the player's answer stays the first one");
     }
 
     @Test
-    void aJoinFromTheJournalIsAnnouncedAfterTheRestartAndNeverAgain() {
+    void aHomeSetDuringAnOutageThatTheDatabaseRefusesLaterIsLoggedAndLeavesTheCache() {
+        List<String> log = new ArrayList<>();
+        DataService journalled = journalled(log);
+        List<SavedChange> announced = new ArrayList<>();
+        journalled.onChangeSaved(announced::add);
+        storage.down = true;
+        journalled.start();
+        runStorageThread();
+        journalled.setHome(home(ALICE, "base"), 1);
+        runStorageThread();
+
+        // Meanwhile another server gave Alice her one home.
+        storage.put(home(ALICE, "elsewhere"));
+        storage.down = false;
+        clock.addAndGet(10_000);
+        journalled.maintenance();
+
+        assertEquals(List.of("elsewhere"), names(journalled.homes(ALICE)));
+        assertEquals(List.of(), announced);
+        assertTrue(log.stream().anyMatch(line -> line.startsWith("WARN The home base of " + ALICE)
+                && line.contains("was not saved")), String.valueOf(log));
+    }
+
+    @Test
+    void aHomeFromTheJournalIsAnnouncedAfterTheRestartAndNeverAgain() {
         storage.down = true;
         DataService before = journalled(new ArrayList<>());
         before.start();
         runStorageThread();
-        before.recordJoin(ALICE, "Alice", clock.get());
+        before.setHome(home(ALICE, "base"), 3);
         before.close();
 
         storage.down = false;
-        List<DataService.SavedJoin> announced = new ArrayList<>();
+        List<SavedChange> announced = new ArrayList<>();
         DataService after = journalled(new ArrayList<>());
-        after.onJoinSaved(saved -> {
-            assertFalse(Files.exists(journal().file()), "the journal lets go of the join before it is announced");
+        after.onChangeSaved(saved -> {
+            assertFalse(Files.exists(journal().file()), "the journal lets go of the home before it is announced");
             announced.add(saved);
         });
         after.start();
         runStorageThread();
         after.close();
 
-        List<DataService.SavedJoin> third = new ArrayList<>();
+        List<SavedChange> third = new ArrayList<>();
         DataService again = journalled(new ArrayList<>());
-        again.onJoinSaved(third::add);
+        again.onChangeSaved(third::add);
         again.start();
         runStorageThread();
 
         assertEquals(1, announced.size());
-        assertTrue(announced.get(0).late());
-        assertTrue(announced.get(0).firstJoin());
+        SavedChange.HomeSaved saved = (SavedChange.HomeSaved) announced.get(0);
+        assertTrue(saved.late());
+        assertTrue(saved.created());
         assertEquals(List.of(), third, "not replayed a second time");
     }
 
@@ -500,18 +599,18 @@ class DataServiceTest {
     void aListenerThatFailsIsLoggedAndTheQueueGoesOn() {
         List<String> log = new ArrayList<>();
         DataService journalled = journalled(log);
-        journalled.onJoinSaved(saved -> {
+        journalled.onChangeSaved(saved -> {
             throw new IllegalStateException("boom");
         });
         journalled.start();
         runStorageThread();
 
-        DataService.Join alice = journalled.recordJoin(ALICE, "Alice", clock.get());
-        journalled.recordJoin(UUID.randomUUID(), "Bob", clock.get());
+        DataService.HomeSet alice = journalled.setHome(home(ALICE, "base"), 3);
+        journalled.setHome(home(BOB, "base"), 3);
         runStorageThread();
 
         assertEquals(0, journalled.status().pendingWrites());
-        assertTrue(alice.stored().join().isPresent(), "the joining player is still answered");
+        assertEquals(Optional.of(SetOutcome.CREATED), alice.stored().join(), "the player is still answered");
         assertEquals(2, log.stream().filter(line -> line.startsWith("ERROR Could not announce")).count(),
                 String.valueOf(log));
     }

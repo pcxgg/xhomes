@@ -13,13 +13,21 @@ config-version: 1
 # a translation are shown in English.
 language: "en"
 
-# TEMPLATE-SAMPLE: the sample feature's section. Replace it with your own feature's settings.
-# Remembers when each player joined, for /xh seen <player>.
-seen:
-  # Record joins and answer /xh seen.
-  enabled: true
-  # Greet a returning player with how often they have joined.
-  welcome-back: true
+# Homes: named places a player sets with /xh set <name> and returns to with /xh home <name>.
+homes:
+  # The home that /xh set and /xh home mean when the player gives no name.
+  default-name: "home"
+  # How many homes a player may have when none of the ranks below applies. 0 = none.
+  default-limit: 3
+  # Homes per rank. A player with the permission xhomes.limit.<rank> may have that many; with
+  # several ranks the highest number counts, and a rank never lowers the default. Rank names are
+  # yours to choose (letters, digits, - and _); give the permission to a group in your
+  # permissions plugin. Players with xhomes.bypass have no limit at all. For example:
+  #   limits:
+  #     vip: 5
+  #     mvp: 10
+  # A lowered limit never removes homes: players keep the ones they have and cannot add more.
+  limits: {}
 
 # Log extra detail about what xHomes does.
 debug: false
@@ -46,12 +54,13 @@ webhooks:
   # Name and avatar the messages are posted with. Empty = the webhook's own.
   username: "xHomes"
   avatar-url: ""
-  # One embed per event. Placeholders: {player}, {uuid}. Colours: "#RRGGBB".
-  # TEMPLATE-SAMPLE: the sample feature's event. Replace it with your plugin's events.
-  first-join:
+  # One embed per event. Colours: "#RRGGBB".
+  # A player set a home they did not have before (moving a home posts nothing).
+  # Placeholders: {player}, {uuid}, {home}, {world}.
+  home-set:
     enabled: true
-    title: "{player} joined for the first time"
-    description: "**{player}** joined the server for the first time."
+    title: "{player} set a home"
+    description: "**{player}** set the home **{home}** in {world}."
     color: "#3498DB"
 
 storage:

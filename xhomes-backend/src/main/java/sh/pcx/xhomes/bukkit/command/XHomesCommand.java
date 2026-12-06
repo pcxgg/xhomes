@@ -2,17 +2,16 @@ package sh.pcx.xhomes.bukkit.command;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
-import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -20,24 +19,26 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import sh.pcx.xhomes.bukkit.XHomesPlugin;
 import sh.pcx.xhomes.bukkit.config.Messages;
+import sh.pcx.xhomes.bukkit.event.HomeTeleportEvent;
 import sh.pcx.xhomes.bukkit.platform.AsyncCompleter;
-import sh.pcx.xhomes.common.model.PlayerRecord;
+import sh.pcx.xhomes.common.model.Home;
+import sh.pcx.xhomes.common.model.HomeLimits;
+import sh.pcx.xhomes.common.model.HomeNames;
 import sh.pcx.xhomes.common.service.DataService;
 
 /**
  * {@code /xhomes} (alias {@code /xh}): one command tree for every platform, as a list of
  * {@link Subcommand} records. Executed through Bukkit's CommandExecutor on all three platforms;
  * tab completion through the TabCompleter, or Paper's AsyncTabCompleteEvent where available
- * ({@link #complete} only reads the data cache and the online player list, so it is safe on
- * any thread).
+ * ({@link #complete} only reads the data cache, so it is safe on any thread).
  *
  * <p>Adding a subcommand: a {@link Subcommand} entry, a handler method, a {@code help-<name>}
  * message, a permission in plugin.yml (and under {@code xhomes.admin}), and completions in
  * {@link #complete}. The help only lists what the sender may use.
  *
- * <p>Player names are resolved from the online players, then the cache, then the database
- * (asynchronously). {@code Bukkit.getOfflinePlayer(String)}, which can block on a web lookup,
- * is never used.
+ * <p>The home subcommands act on the sender's own homes, so they need a player. They read the
+ * cache and never wait for the database; what the database makes of a new home (it has the last
+ * word on the limit) comes back to the player's thread through {@link #whenDone}.
  */
 public final class XHomesCommand implements CommandExecutor, TabCompleter, AsyncCompleter {
 
@@ -75,8 +76,10 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
     public XHomesCommand(XHomesPlugin plugin) {
         this.plugin = plugin;
         this.subcommands = List.of(
-                // TEMPLATE-SAMPLE: the sample feature's subcommand.
-                new Subcommand("seen", List.of(), "xhomes.seen", "<player>", this::seen),
+                new Subcommand("home", List.of("tp"), "xhomes.home", "[name]", this::home),
+                new Subcommand("set", List.of(), "xhomes.set", "[name]", this::set),
+                new Subcommand("delete", List.of("del", "remove"), "xhomes.delete", "<name>", this::delete),
+                new Subcommand("list", List.of("homes"), "xhomes.list", "", this::list),
                 new Subcommand("reload", List.of(), "xhomes.reload", "", this::reload),
                 new Subcommand("info", List.of("version"), "xhomes.info", "", this::info));
     }
@@ -103,16 +106,9 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         return true;
     }
 
-    /**
-     * Whether the sender may use (and sees) the subcommand. A subcommand of a feature that is
-     * switched off counts as missing.
-     */
+    /** Whether the sender may use (and sees) the subcommand. */
     private boolean allowed(Subcommand sub, CommandSender sender) {
-        return switch (sub.name()) {
-            // TEMPLATE-SAMPLE: the sample feature's switch.
-            case "seen" -> plugin.settings().seen().enabled() && sender.hasPermission(sub.permission());
-            default -> sender.hasPermission(sub.permission());
-        };
+        return sender.hasPermission(sub.permission());
     }
 
     private Subcommand find(String word) {
@@ -164,7 +160,7 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
                 : !status.loaded() ? "info-state-loading"
                 : status.healthy() ? "info-state-connected" : "info-state-failing"), Map.of());
         send(sender, "info-storage", "storage", plugin.settings().storage().describe(), "state", state);
-        send(sender, "info-data", "players", String.valueOf(status.cached()),
+        send(sender, "info-data", "homes", String.valueOf(status.cached()),
                 "pending", String.valueOf(status.pendingWrites()));
         if (status.lastError() != null) {
             send(sender, "info-error", "error", status.lastError());
@@ -178,37 +174,143 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         return plugin.text().plain(plugin.messages().get(on ? "state-on" : "state-off"), Map.of());
     }
 
-    // TEMPLATE-SAMPLE begin: the sample feature's subcommand.
+    // ------------------------------------------------------------------ homes
 
-    private void seen(CommandSender sender, String label, String[] args) {
-        if (args.length != 1) {
-            usage(sender, label, "seen");
+    /**
+     * The player a home subcommand acts for, once their homes are known; otherwise the sender is
+     * told why not and this returns null.
+     */
+    private Player homeOwner(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            send(sender, "players-only");
+            return null;
+        }
+        if (!plugin.data().status().loaded()) {
+            // Before the first load the cache is empty, which must not be read as "no homes".
+            send(sender, "home-unavailable");
+            return null;
+        }
+        return player;
+    }
+
+    /**
+     * The home name in {@code args}, or the default name when none was typed; null (and the
+     * sender is told) when there are too many arguments or the name is not usable.
+     */
+    private String homeName(CommandSender sender, String label, String subcommand, String[] args) {
+        if (args.length > 1) {
+            usage(sender, label, subcommand);
+            return null;
+        }
+        if (args.length == 0) {
+            return plugin.settings().homes().defaultName();
+        }
+        String name = HomeNames.normalise(args[0]).orElse(null);
+        if (name == null) {
+            send(sender, "home-invalid-name");
+        }
+        return name;
+    }
+
+    /** The limit as the messages show it. */
+    private String limitText(int limit) {
+        return limit == HomeLimits.UNLIMITED
+                ? plugin.text().plain(plugin.messages().get("home-limit-unlimited"), Map.of()) : String.valueOf(limit);
+    }
+
+    private void set(CommandSender sender, String label, String[] args) {
+        Player player = homeOwner(sender);
+        String name = player == null ? null : homeName(sender, label, "set", args);
+        if (name == null) {
             return;
         }
-        String name = args[0];
-        Player online = Bukkit.getPlayerExact(name);
-        Optional<PlayerRecord> cached = online != null ? plugin.data().player(online.getUniqueId())
-                : plugin.data().player(name);
-        CompletableFuture<Optional<PlayerRecord>> found = cached.isPresent()
-                ? CompletableFuture.completedFuture(cached) : plugin.data().findPlayer(name);
-        whenDone(sender, found, record -> {
-            if (record.isEmpty()) {
-                send(sender, "player-not-found", "player", name);
-                return;
-            }
-            PlayerRecord player = record.get();
-            long now = plugin.data().now();
-            if (online != null) {
-                send(sender, "seen-online", "player", player.name(), "joins", String.valueOf(player.joins()),
-                        "first", plugin.messages().duration(now - player.firstSeen()));
-            } else {
-                send(sender, "seen-offline", "player", player.name(), "joins", String.valueOf(player.joins()),
-                        "time", plugin.messages().duration(now - player.lastSeen()));
+        Location at = player.getLocation();
+        if (at.getWorld() == null) {
+            send(sender, "home-unavailable");
+            return;
+        }
+        int limit = plugin.homeLimit(player);
+        Home home = Home.create(player.getUniqueId(), name, at.getWorld().getName(), at.getX(), at.getY(), at.getZ(),
+                at.getYaw(), at.getPitch(), plugin.data().now());
+        DataService.HomeSet set = plugin.data().setHome(home, limit);
+        // The database has the last word on the limit. While it is unreachable (empty) the
+        // cache's answer stands: the home is queued and saved when the database is back.
+        whenDone(sender, set.stored(), stored -> {
+            int count = plugin.data().homes(player.getUniqueId()).size();
+            switch (stored.orElse(set.cached())) {
+                case CREATED -> send(sender, "home-set", "home", name, "count", String.valueOf(count),
+                        "limit", limitText(limit));
+                case MOVED -> send(sender, "home-moved", "home", name);
+                case LIMIT_REACHED -> send(sender, "home-limit-reached", "count", String.valueOf(count),
+                        "limit", limitText(limit));
             }
         });
     }
 
-    // TEMPLATE-SAMPLE end
+    private void home(CommandSender sender, String label, String[] args) {
+        Player player = homeOwner(sender);
+        String name = player == null ? null : homeName(sender, label, "home", args);
+        if (name == null) {
+            return;
+        }
+        Home home = plugin.data().home(player.getUniqueId(), name).orElse(null);
+        if (home == null) {
+            if (args.length == 0 && plugin.data().homes(player.getUniqueId()).isEmpty()) {
+                send(sender, "home-none", "label", label);
+            } else {
+                send(sender, "home-not-found", "home", name);
+            }
+            return;
+        }
+        // The world is looked up and the event fired on the global thread; the teleport itself
+        // belongs to the player's thread.
+        plugin.scheduler().runGlobal(() -> {
+            World world = plugin.getServer().getWorld(home.world());
+            if (world == null) {
+                send(sender, "home-world-missing", "home", name, "world", home.world());
+                return;
+            }
+            Location to = new Location(world, home.x(), home.y(), home.z(), home.yaw(), home.pitch());
+            HomeTeleportEvent event = new HomeTeleportEvent(player, name, to);
+            plugin.getServer().getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return;
+            }
+            plugin.scheduler().runForEntity(player, () -> plugin.platform().teleport(player, to,
+                    () -> send(sender, "home-teleported", "home", name)), null);
+        });
+    }
+
+    private void delete(CommandSender sender, String label, String[] args) {
+        Player player = homeOwner(sender);
+        if (player == null) {
+            return;
+        }
+        if (args.length != 1) {
+            usage(sender, label, "delete");
+            return;
+        }
+        String name = HomeNames.normalise(args[0]).orElse(null);
+        if (name == null || !plugin.data().deleteHome(player.getUniqueId(), name, plugin.data().now())) {
+            send(sender, "home-not-found", "home", args[0]);
+            return;
+        }
+        send(sender, "home-deleted", "home", name);
+    }
+
+    private void list(CommandSender sender, String label, String[] args) {
+        Player player = homeOwner(sender);
+        if (player == null) {
+            return;
+        }
+        List<Home> homes = plugin.data().homes(player.getUniqueId());
+        if (homes.isEmpty()) {
+            send(sender, "home-none", "label", label);
+            return;
+        }
+        send(sender, "home-list", "count", String.valueOf(homes.size()), "limit", limitText(plugin.homeLimit(player)),
+                "homes", String.join(", ", homes.stream().map(Home::name).toList()));
+    }
 
     // ------------------------------------------------------------------ helpers
 
@@ -247,7 +349,7 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         return complete(sender, args);
     }
 
-    /** Any thread: reads only the data cache and the online player list. */
+    /** Any thread: reads only the data cache. */
     @Override
     public List<String> complete(CommandSender sender, String[] args) {
         if (args.length <= 1) {
@@ -278,31 +380,23 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         String current = args[args.length - 1];
         int index = args.length - 2;
         return switch (sub.name()) {
-            // TEMPLATE-SAMPLE: the sample feature's completion.
-            case "seen" -> index == 0 ? names(current) : List.of();
+            case "home", "delete" -> index == 0 ? homeNames(sender, current) : List.of();
             default -> List.of();
         };
     }
 
-    /** Online and cached names starting with {@code prefix}, sorted. */
-    private List<String> names(String prefix) {
-        String lower = prefix.toLowerCase(Locale.ROOT);
-        Set<String> out = new LinkedHashSet<>();
-        List<Player> players;
-        try {
-            players = List.copyOf(Bukkit.getOnlinePlayers());
-        } catch (java.util.ConcurrentModificationException e) {
-            // Completing off the main thread while someone joins; the cache still answers.
-            players = List.of();
+    /** The sender's own homes whose names start with {@code prefix}. */
+    private List<String> homeNames(CommandSender sender, String prefix) {
+        if (!(sender instanceof Player player)) {
+            return List.of();
         }
-        for (Player player : players) {
-            if (player.getName().toLowerCase(Locale.ROOT).startsWith(lower)) {
-                out.add(player.getName());
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (Home home : plugin.data().homes(player.getUniqueId())) {
+            if (home.name().startsWith(lower)) {
+                out.add(home.name());
             }
         }
-        out.addAll(plugin.data().namesStartingWith(prefix, MAX_COMPLETIONS));
-        List<String> sorted = new ArrayList<>(out);
-        sorted.sort(String.CASE_INSENSITIVE_ORDER);
-        return sorted.size() > MAX_COMPLETIONS ? sorted.subList(0, MAX_COMPLETIONS) : sorted;
+        return out.size() > MAX_COMPLETIONS ? out.subList(0, MAX_COMPLETIONS) : out;
     }
 }

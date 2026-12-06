@@ -19,10 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import sh.pcx.xhomes.common.config.StorageSettings;
-import sh.pcx.xhomes.common.model.PlayerRecord;
-
-// TEMPLATE-SAMPLE: the join tests and dropAll() use the sample feature's players table. Keep the
-// migration and read-only tests; replace the rest with the contract of your own operations.
+import sh.pcx.xhomes.common.model.Home;
+import sh.pcx.xhomes.common.model.HomeLimits;
 
 /** The behaviour every {@link DataStorage} backend must show; subclasses supply the database. */
 abstract class StorageContractTest {
@@ -88,7 +86,7 @@ abstract class StorageContractTest {
 
     /** Drops every table the plugin creates; for databases that outlive the test. */
     void dropAll() throws StorageException, SQLException {
-        execute("DROP TABLE IF EXISTS " + settings.table("players"),
+        execute("DROP TABLE IF EXISTS " + settings.table("homes"),
                 "DROP TABLE IF EXISTS " + settings.table("schema_version"));
     }
 
@@ -108,45 +106,113 @@ abstract class StorageContractTest {
         assertEquals(List.of(), infos);
     }
 
-    @Test
-    void aJoinCreatesThePlayerAndLaterJoinsCountUp() throws Exception {
-        SqlDataStorage storage = writer();
-        storage.recordJoin(ALICE, "Alice", 1000);
-        storage.recordJoin(ALICE, "AliceRenamed", 5000);
+    static Home home(UUID owner, String name, double x, long at) {
+        return Home.create(owner, name, "world", x, 64, -8.5, 90f, -12.5f, at);
+    }
 
-        PlayerRecord alice = storage.findPlayer(ALICE).orElseThrow();
-        assertEquals(new PlayerRecord(ALICE, "AliceRenamed", 2, 1000, 5000), alice);
+    static List<String> names(List<Home> homes) {
+        return homes.stream().map(Home::name).toList();
     }
 
     @Test
-    void aRetriedJoinIsNotCountedTwice() throws Exception {
+    void aHomeIsStoredWithItsPlaceAndComesBackSortedByName() throws Exception {
         SqlDataStorage storage = writer();
-        storage.recordJoin(ALICE, "Alice", 1000);
-        storage.recordJoin(ALICE, "Alice", 1000);
-        storage.recordJoin(ALICE, "Alice", 2000);
-        storage.recordJoin(ALICE, "Alice", 2000);
+        storage.setHome(home(ALICE, "mine", 10.5, 1000), 3);
+        List<Home> stored = storage.setHome(home(ALICE, "base", 20.25, 2000), 3);
 
-        assertEquals(2, storage.findPlayer(ALICE).orElseThrow().joins());
+        assertEquals(List.of(home(ALICE, "base", 20.25, 2000), home(ALICE, "mine", 10.5, 1000)), stored);
+        assertEquals(stored, storage.loadHomes(ALICE));
+        assertEquals(List.of(), storage.loadHomes(BOB));
     }
 
     @Test
-    void aJoinReturnsTheRowAsStoredSoOnlyANewPlayerCountsOne() throws Exception {
+    void settingAHomeAgainMovesItAndKeepsWhenItWasCreated() throws Exception {
         SqlDataStorage storage = writer();
-        assertEquals(new PlayerRecord(ALICE, "Alice", 1, 1000, 1000), storage.recordJoin(ALICE, "Alice", 1000));
-        assertEquals(1, storage.recordJoin(ALICE, "Alice", 1000).joins(), "a retry of the first join");
-        assertEquals(2, storage.recordJoin(ALICE, "Alice", 2000).joins());
+        storage.setHome(home(ALICE, "base", 1, 1000), 1);
+
+        List<Home> stored = storage.setHome(home(ALICE, "base", 2, 5000), 1);
+
+        assertEquals(1, stored.size());
+        assertEquals(2, stored.get(0).x());
+        assertEquals(1000, stored.get(0).createdAt());
+        assertEquals(5000, stored.get(0).updatedAt());
+        assertFalse(stored.get(0).isCreatedBy(5000), "a move, not a new home");
     }
 
     @Test
-    void aJoinStampedBeforeTheStoredOneIsNotTakenForAFirstJoin() throws Exception {
-        // A server whose clock is behind records a join of a player another server already has.
+    void aNewHomeAtTheLimitIsRefusedButAnExistingOneCanStillBeMoved() throws Exception {
         SqlDataStorage storage = writer();
-        storage.recordJoin(ALICE, "Alice", 5000);
+        storage.setHome(home(ALICE, "a", 1, 1000), 2);
+        storage.setHome(home(ALICE, "b", 1, 2000), 2);
 
-        PlayerRecord stored = storage.recordJoin(ALICE, "Alice", 3000);
+        assertEquals(List.of("a", "b"), names(storage.setHome(home(ALICE, "c", 1, 3000), 2)), "refused");
+        assertEquals(9, storage.setHome(home(ALICE, "a", 9, 4000), 2).get(0).x(), "moved at the limit");
+        assertEquals(List.of("b"), names(storage.setHome(home(BOB, "b", 1, 3000), 2)), "limits are per player");
+    }
 
-        assertFalse(stored.isFirstJoin(3000), "the row existed before this join");
-        assertTrue(storage.recordJoin(BOB, "Bob", 3000).isFirstJoin(3000));
+    @Test
+    void aLoweredLimitKeepsTheHomesThatAreThereAndNoLimitAllowsAnyNumber() throws Exception {
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "a", 1, 1000), 5);
+        storage.setHome(home(ALICE, "b", 1, 2000), 5);
+
+        assertEquals(List.of("a", "b"), names(storage.setHome(home(ALICE, "c", 1, 3000), 1)));
+        assertEquals(List.of("a", "b"), names(storage.setHome(home(ALICE, "c", 1, 3000), 0)));
+        assertEquals(List.of("a", "b", "c"), names(storage.setHome(home(ALICE, "c", 1, 3000), HomeLimits.UNLIMITED)));
+    }
+
+    @Test
+    void aRetriedSetChangesNothingAndStillCountsAsTheWriteThatCreatedTheHome() throws Exception {
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "base", 1, 1000), 1);
+
+        List<Home> stored = storage.setHome(home(ALICE, "base", 1, 1000), 1);
+
+        assertEquals(List.of(home(ALICE, "base", 1, 1000)), stored);
+        assertTrue(stored.get(0).isCreatedBy(1000));
+    }
+
+    @Test
+    void aSetReplayedAfterANewerOneDoesNotUndoIt() throws Exception {
+        // Queued during an outage on one server while another server moved the home.
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "base", 1, 1000), 1);
+        storage.setHome(home(ALICE, "base", 7, 9000), 1);
+
+        List<Home> stored = storage.setHome(home(ALICE, "base", 3, 5000), 1);
+
+        assertEquals(7, stored.get(0).x());
+        assertEquals(9000, stored.get(0).updatedAt());
+    }
+
+    @Test
+    void aDeletedHomeIsGoneAndDeletingItAgainChangesNothing() throws Exception {
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "a", 1, 1000), 3);
+        storage.setHome(home(ALICE, "b", 1, 2000), 3);
+
+        assertEquals(List.of("b"), names(storage.deleteHome(ALICE, "a", 3000)));
+        assertEquals(List.of("b"), names(storage.deleteHome(ALICE, "a", 3000)));
+        assertEquals(List.of("b"), names(storage.deleteHome(ALICE, "never-there", 3000)));
+        assertEquals(List.of(), storage.deleteHome(ALICE, "b", 3000));
+    }
+
+    @Test
+    void aDeleteReplayedAfterTheHomeWasSetAgainKeepsTheNewerHome() throws Exception {
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "base", 1, 9000), 1);
+
+        assertEquals(List.of("base"), names(storage.deleteHome(ALICE, "base", 5000)));
+    }
+
+    @Test
+    void everyPlayersHomesAreLoadedTogether() throws Exception {
+        SqlDataStorage storage = writer();
+        storage.setHome(home(ALICE, "a", 1, 1000), 3);
+        storage.setHome(home(ALICE, "b", 1, 2000), 3);
+        storage.setHome(home(BOB, "a", 1, 3000), 3);
+
+        assertEquals(3, storage.loadHomes().size());
     }
 
     @Test
@@ -162,24 +228,13 @@ abstract class StorageContractTest {
     }
 
     @Test
-    void playersAreFoundByNameInAnyCaseAndAllAreLoaded() throws Exception {
-        SqlDataStorage storage = writer();
-        storage.recordJoin(ALICE, "Alice", 1000);
-        storage.recordJoin(BOB, "Bob", 2000);
-
-        assertEquals(ALICE, storage.findPlayer("aLICE").orElseThrow().uuid());
-        assertTrue(storage.findPlayer("Carol").isEmpty());
-        assertEquals(2, storage.loadPlayers().size());
-    }
-
-    @Test
     void aReadOnlyClientWaitsUntilAWriterHasCreatedTheSchema() throws Exception {
         SqlDataStorage reader = open(true);
         assertThrows(SchemaNotReadyException.class, reader::init);
 
-        writer().recordJoin(ALICE, "Alice", 1000);
+        writer().setHome(home(ALICE, "base", 1, 1000), 1);
         reader.init();
-        assertEquals("Alice", reader.findPlayer(ALICE).orElseThrow().name());
+        assertEquals(List.of("base"), names(reader.loadHomes(ALICE)));
     }
 
     @Test

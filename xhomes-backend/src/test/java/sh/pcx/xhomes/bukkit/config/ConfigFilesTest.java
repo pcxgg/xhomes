@@ -17,6 +17,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import sh.pcx.xhomes.common.config.ConfigMigration;
+import sh.pcx.xhomes.common.config.HomesSettings;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageType;
 
@@ -55,8 +56,7 @@ class ConfigFilesTest {
         assertEquals("en", settings.language());
         assertFalse(settings.debug());
         assertEquals(StorageType.SQLITE, settings.storage().type());
-        // TEMPLATE-SAMPLE: the sample feature's switch.
-        assertTrue(settings.seen().enabled());
+        assertEquals(HomesSettings.DEFAULTS, settings.homes());
     }
 
     @Test

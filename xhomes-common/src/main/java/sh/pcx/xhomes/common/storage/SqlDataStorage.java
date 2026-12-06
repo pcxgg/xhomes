@@ -9,12 +9,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Consumer;
 import sh.pcx.xhomes.common.config.StorageSettings;
-import sh.pcx.xhomes.common.model.PlayerRecord;
+import sh.pcx.xhomes.common.model.Home;
+import sh.pcx.xhomes.common.model.HomeLimits;
 
 /**
  * {@link DataStorage} on SQLite or MySQL/MariaDB through a small HikariCP pool. The SQL is
@@ -29,8 +29,7 @@ public final class SqlDataStorage implements DataStorage {
     private final boolean readOnly;
     private final Consumer<String> info;
     private final String poolName;
-    // TEMPLATE-SAMPLE: the sample feature's table.
-    private final String players;
+    private final String homes;
 
     private volatile HikariDataSource dataSource;
 
@@ -48,7 +47,7 @@ public final class SqlDataStorage implements DataStorage {
         this.readOnly = readOnly;
         this.info = info;
         this.poolName = poolName;
-        this.players = settings.table("players");
+        this.homes = settings.table("homes");
     }
 
     @Override
@@ -111,104 +110,134 @@ public final class SqlDataStorage implements DataStorage {
         }
     }
 
-    // TEMPLATE-SAMPLE begin: the sample feature's queries. Replace them with your own.
+    private static final String COLUMNS = "uuid, name, world, x, y, z, yaw, pitch, created_at, updated_at";
 
     @Override
-    public List<PlayerRecord> loadPlayers() throws StorageException {
-        List<PlayerRecord> out = new ArrayList<>();
+    public List<Home> loadHomes() throws StorageException {
+        List<Home> out = new ArrayList<>();
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT uuid, player_name, joins, first_seen, last_seen FROM " + players);
+             PreparedStatement statement = connection.prepareStatement("SELECT " + COLUMNS + " FROM " + homes);
              ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
-                PlayerRecord record = read(rows);
-                if (record != null) {
-                    out.add(record);
+                Home home = read(rows);
+                if (home != null) {
+                    out.add(home);
                 }
             }
         } catch (SQLException e) {
-            throw failure("load the players", e);
+            throw failure("load the homes", e);
         }
         return out;
     }
 
     @Override
-    public Optional<PlayerRecord> findPlayer(UUID uuid) throws StorageException {
+    public List<Home> loadHomes(UUID owner) throws StorageException {
         try (Connection connection = connection()) {
-            return selectPlayer(connection, uuid.toString());
+            return selectHomes(connection, owner.toString());
         } catch (SQLException e) {
-            throw failure("look up a player", e);
+            throw failure("load the homes of " + owner, e);
         }
     }
 
     @Override
-    public Optional<PlayerRecord> findPlayer(String name) throws StorageException {
-        try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT uuid, player_name, joins, first_seen, last_seen FROM " + players
-                             + " WHERE LOWER(player_name) = LOWER(?) ORDER BY last_seen DESC")) {
-            statement.setString(1, name);
-            statement.setMaxRows(1);
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? Optional.ofNullable(read(rows)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw failure("look up a player", e);
-        }
-    }
-
-    @Override
-    public PlayerRecord recordJoin(UUID uuid, String name, long at) throws StorageException {
-        String id = uuid.toString();
+    public List<Home> setHome(Home home, int limit) throws StorageException {
+        String id = home.owner().toString();
         try (Connection connection = connection()) {
             connection.setAutoCommit(false);
             try {
                 int updated;
                 try (PreparedStatement update = connection.prepareStatement(
-                        "UPDATE " + players + " SET player_name = ?, joins = joins + 1, last_seen = ?"
-                                + " WHERE uuid = ? AND last_seen < ?")) {
-                    update.setString(1, clip(name, 36));
-                    update.setLong(2, at);
-                    update.setString(3, id);
-                    update.setLong(4, at);
+                        "UPDATE " + homes + " SET world = ?, x = ?, y = ?, z = ?, yaw = ?, pitch = ?, updated_at = ?"
+                                + " WHERE uuid = ? AND name = ? AND updated_at <= ?")) {
+                    update.setString(1, clip(home.world(), 255));
+                    update.setDouble(2, home.x());
+                    update.setDouble(3, home.y());
+                    update.setDouble(4, home.z());
+                    update.setDouble(5, home.yaw());
+                    update.setDouble(6, home.pitch());
+                    update.setLong(7, home.updatedAt());
+                    update.setString(8, id);
+                    update.setString(9, home.name());
+                    update.setLong(10, home.updatedAt());
                     updated = update.executeUpdate();
                 }
-                // No row was updated: either the player is new, or this join is already in the
-                // row (a retry). Only the first case inserts.
-                if (updated == 0 && selectPlayer(connection, id).isEmpty()) {
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO " + players + " (uuid, player_name, joins, first_seen, last_seen)"
-                                    + " VALUES (?, ?, 1, ?, ?)")) {
-                        insert.setString(1, id);
-                        insert.setString(2, clip(name, 36));
-                        insert.setLong(3, at);
-                        insert.setLong(4, at);
-                        insert.executeUpdate();
+                // No row was updated: the home is new, or it was set later than this write (which
+                // then loses). Only a new home is inserted, and only below the limit.
+                if (updated == 0) {
+                    List<Home> existing = selectHomes(connection, id);
+                    boolean present = existing.stream().anyMatch(other -> other.name().equals(home.name()));
+                    if (!present && HomeLimits.allowsAnother(limit, existing.size())) {
+                        try (PreparedStatement insert = connection.prepareStatement(
+                                "INSERT INTO " + homes + " (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            insert.setString(1, id);
+                            insert.setString(2, home.name());
+                            insert.setString(3, clip(home.world(), 255));
+                            insert.setDouble(4, home.x());
+                            insert.setDouble(5, home.y());
+                            insert.setDouble(6, home.z());
+                            insert.setDouble(7, home.yaw());
+                            insert.setDouble(8, home.pitch());
+                            insert.setLong(9, home.updatedAt());
+                            insert.setLong(10, home.updatedAt());
+                            insert.executeUpdate();
+                        }
                     }
                 }
-                Optional<PlayerRecord> stored = selectPlayer(connection, id);
+                List<Home> stored = selectHomes(connection, id);
                 connection.commit();
-                return stored.orElseThrow(() -> new SQLException("the row of " + id + " is unreadable"));
+                return stored;
             } catch (SQLException e) {
                 connection.rollback();
                 throw e;
             }
         } catch (SQLException e) {
-            throw failure("record the join of " + name, e);
+            throw failure("save the home " + home.name() + " of " + id, e);
         }
     }
 
-    private Optional<PlayerRecord> selectPlayer(Connection connection, String id) throws SQLException {
+    @Override
+    public List<Home> deleteHome(UUID owner, String name, long at) throws StorageException {
+        String id = owner.toString();
+        try (Connection connection = connection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement delete = connection.prepareStatement(
+                        "DELETE FROM " + homes + " WHERE uuid = ? AND name = ? AND updated_at <= ?")) {
+                    delete.setString(1, id);
+                    delete.setString(2, name);
+                    delete.setLong(3, at);
+                    delete.executeUpdate();
+                }
+                List<Home> stored = selectHomes(connection, id);
+                connection.commit();
+                return stored;
+            } catch (SQLException e) {
+                connection.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw failure("delete the home " + name + " of " + id, e);
+        }
+    }
+
+    private List<Home> selectHomes(Connection connection, String id) throws SQLException {
+        List<Home> out = new ArrayList<>();
         try (PreparedStatement select = connection.prepareStatement(
-                "SELECT uuid, player_name, joins, first_seen, last_seen FROM " + players + " WHERE uuid = ?")) {
+                "SELECT " + COLUMNS + " FROM " + homes + " WHERE uuid = ? ORDER BY name")) {
             select.setString(1, id);
             try (ResultSet rows = select.executeQuery()) {
-                return rows.next() ? Optional.ofNullable(read(rows)) : Optional.empty();
+                while (rows.next()) {
+                    Home home = read(rows);
+                    if (home != null) {
+                        out.add(home);
+                    }
+                }
             }
         }
+        return out;
     }
 
-    private static PlayerRecord read(ResultSet rows) throws SQLException {
+    private static Home read(ResultSet rows) throws SQLException {
         UUID uuid;
         try {
             uuid = UUID.fromString(rows.getString("uuid"));
@@ -216,11 +245,10 @@ public final class SqlDataStorage implements DataStorage {
             // A row edited by hand; skipped rather than failing the whole load.
             return null;
         }
-        return new PlayerRecord(uuid, rows.getString("player_name"), rows.getInt("joins"),
-                rows.getLong("first_seen"), rows.getLong("last_seen"));
+        return new Home(uuid, rows.getString("name"), rows.getString("world"), rows.getDouble("x"),
+                rows.getDouble("y"), rows.getDouble("z"), (float) rows.getDouble("yaw"),
+                (float) rows.getDouble("pitch"), rows.getLong("created_at"), rows.getLong("updated_at"));
     }
-
-    // TEMPLATE-SAMPLE end
 
     private static String clip(String text, int max) {
         return text == null || text.length() <= max ? text : text.substring(0, max);

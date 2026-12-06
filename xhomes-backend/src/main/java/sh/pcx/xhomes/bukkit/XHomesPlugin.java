@@ -4,16 +4,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.permissions.Permissible;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import sh.pcx.xhomes.bukkit.command.XHomesCommand;
 import sh.pcx.xhomes.bukkit.config.ConfigFiles;
 import sh.pcx.xhomes.bukkit.config.Messages;
-import sh.pcx.xhomes.bukkit.listener.PlayerListener;
+import sh.pcx.xhomes.bukkit.listener.SavedChangeListener;
 import sh.pcx.xhomes.bukkit.listener.UpdateNoticeListener;
 import sh.pcx.xhomes.bukkit.placeholder.Placeholders;
 import sh.pcx.xhomes.bukkit.placeholder.XHomesExpansion;
@@ -22,6 +28,7 @@ import sh.pcx.xhomes.bukkit.platform.Scheduler;
 import sh.pcx.xhomes.bukkit.platform.Text;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageSettings;
+import sh.pcx.xhomes.common.model.HomeLimits;
 import sh.pcx.xhomes.common.service.DataService;
 import sh.pcx.xhomes.common.service.PendingJournal;
 import sh.pcx.xhomes.common.service.PluginLog;
@@ -89,6 +96,8 @@ public class XHomesPlugin extends JavaPlugin {
     private DiscordWebhook webhook;
     private UpdateChecker updates;
     private Runnable unregisterExpansion;
+    /** The rank permissions this plugin registered; see {@link #registerLimitPermissions()}. */
+    private final Set<String> limitPermissions = new HashSet<>();
     /** False while running on stand-in defaults because config.yml could not be read. */
     private boolean storageKnown = true;
     /** Set when onDisable starts: work that finishes after this must not schedule anything. */
@@ -134,16 +143,15 @@ public class XHomesPlugin extends JavaPlugin {
                 new DataService.Options(false, storage.refreshIntervalMs(), storage.retryIntervalMs()),
                 new PendingJournal(dataFolder().resolve(PendingJournal.FILE_NAME), System::currentTimeMillis));
         webhook = new DiscordWebhook(log);
-        // TEMPLATE-SAMPLE: the sample listener hears of every saved join. Set before start(), so
-        // that joins replayed from the journal are announced when they are saved.
-        PlayerListener players = new PlayerListener(this);
-        data.onJoinSaved(players::joinSaved);
+        // Set before start(), so that changes replayed from the journal are announced when they
+        // are saved.
+        data.onChangeSaved(new SavedChangeListener(this)::changeSaved);
         data.start();
         storageThread.startMaintenance(data, MAINTENANCE_MS);
 
         placeholders = new Placeholders(this);
         registerPlaceholderExpansion();
-        getServer().getPluginManager().registerEvents(players, this);
+        registerLimitPermissions();
         getServer().getPluginManager().registerEvents(new UpdateNoticeListener(this), this);
         XHomesCommand command = new XHomesCommand(this);
         PluginCommand pluginCommand = Objects.requireNonNull(getCommand("xhomes"), "plugin.yml command");
@@ -167,6 +175,45 @@ public class XHomesPlugin extends JavaPlugin {
         getLogger().severe("****************************************************************");
         getLogger().severe(fallback);
         getLogger().severe("****************************************************************");
+    }
+
+    /**
+     * Makes each rank of {@code homes.limits} a permission {@code xhomes.limit.<rank>} that
+     * nobody has by default. plugin.yml cannot declare them, because the admin names the ranks;
+     * an undeclared permission would be held by every operator, and permissions plugins could
+     * not offer it. Ranks that left the config are unregistered. Main thread.
+     */
+    private void registerLimitPermissions() {
+        Map<String, Integer> ranks = settings.homes().limits().ranks();
+        Set<String> wanted = new HashSet<>();
+        for (Map.Entry<String, Integer> rank : ranks.entrySet()) {
+            String name = HomeLimits.permission(rank.getKey());
+            wanted.add(name);
+            getServer().getPluginManager().removePermission(name);
+            getServer().getPluginManager().addPermission(new Permission(name,
+                    "Up to " + rank.getValue() + " homes (homes.limits." + rank.getKey() + " in xHomes's config.yml)",
+                    PermissionDefault.FALSE));
+        }
+        for (String old : limitPermissions) {
+            if (!wanted.contains(old)) {
+                getServer().getPluginManager().removePermission(old);
+            }
+        }
+        limitPermissions.clear();
+        limitPermissions.addAll(wanted);
+    }
+
+    /**
+     * How many homes {@code player} may have: no limit with {@code xhomes.bypass}, otherwise the
+     * highest of the default and the ranks they hold. The player's thread.
+     *
+     * @return the limit, or {@link HomeLimits#UNLIMITED}
+     */
+    public int homeLimit(Permissible player) {
+        if (player.hasPermission("xhomes.bypass")) {
+            return HomeLimits.UNLIMITED;
+        }
+        return settings.homes().limits().limitFor(player::hasPermission);
     }
 
     private void registerPlaceholderExpansion() {
@@ -244,6 +291,10 @@ public class XHomesPlugin extends JavaPlugin {
             }
             unregisterExpansion = null;
         }
+        for (String permission : limitPermissions) {
+            getServer().getPluginManager().removePermission(permission);
+        }
+        limitPermissions.clear();
         if (platform != null) {
             platform.scheduler().cancelAll();
         }
@@ -282,6 +333,7 @@ public class XHomesPlugin extends JavaPlugin {
         boolean storageChanged = !storageKnown || !loaded.settings().storage().equals(settings.storage());
         settings = loaded.settings();
         messages = loaded.messages();
+        registerLimitPermissions();
         loaded.notices().forEach(getLogger()::info);
         loaded.problems().forEach(problem -> getLogger().warning("config.yml: " + problem));
         return new ReloadResult(loaded.problems(), loaded.notices(), storageChanged, null);

@@ -1,6 +1,7 @@
 package sh.pcx.xhomes.bukkit.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,7 +117,18 @@ class PluginYmlTest {
         assertNotNull(admin);
         for (String permission : used) {
             assertTrue(permissions.isConfigurationSection(permission), permission + " is not declared in plugin.yml");
+            if (permission.equals("xhomes.bypass")) {
+                continue;
+            }
             assertTrue(admin.getBoolean(permission), permission + " is not a child of xhomes.admin");
         }
+    }
+
+    @Test
+    void theBypassIsGivenToNobodyNotEvenThroughAdmin() {
+        // An operator must not be exempt from the limit without anyone having decided so.
+        assertTrue(yaml.isBoolean("permissions/xhomes.bypass/default"));
+        assertFalse(yaml.getBoolean("permissions/xhomes.bypass/default"));
+        assertFalse(yaml.contains("permissions/xhomes.admin/children/xhomes.bypass"));
     }
 }

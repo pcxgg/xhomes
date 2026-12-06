@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import sh.pcx.xhomes.common.model.HomeNames;
 
 /**
  * Versioned database schema. The version is kept in {@code <prefix>schema_version}; each
@@ -54,21 +55,23 @@ public final class Migrations {
 
     /** The schema this build reads and writes, oldest step first. */
     public static final List<Step> STEPS = List.of(
-            // TEMPLATE-SAMPLE: the table of the sample "seen" feature. Replace it with your own
-            // first table; add later changes as steps 2, 3, ... and never edit a shipped step.
-            Step.ddl(1, "players table", (dialect, prefix) -> {
-                // MySQL has no CREATE INDEX IF NOT EXISTS, so its index is part of the table.
-                String table = "CREATE TABLE IF NOT EXISTS " + prefix + "players ("
-                        + "uuid VARCHAR(36) NOT NULL PRIMARY KEY, "
-                        + "player_name VARCHAR(36) NOT NULL, "
-                        + "joins INTEGER NOT NULL DEFAULT 0, "
-                        + "first_seen BIGINT NOT NULL, "
-                        + "last_seen BIGINT NOT NULL"
-                        + (dialect == SqlDialect.MYSQL ? ", KEY " + prefix + "players_name (player_name)" : "")
-                        + ")" + dialect.tableOptions();
-                return dialect == SqlDialect.MYSQL ? List.of(table) : List.of(table,
-                        "CREATE INDEX IF NOT EXISTS " + prefix + "players_name ON " + prefix + "players (player_name)");
-            })
+            // Later changes are steps 2, 3, ...; a step that has shipped is never edited.
+            Step.ddl(1, "homes table", (dialect, prefix) -> List.of(
+                    // The key is (uuid, name): one home of a name per player, and every query
+                    // starts from the player, so no further index is needed.
+                    "CREATE TABLE IF NOT EXISTS " + prefix + "homes ("
+                            + "uuid VARCHAR(36) NOT NULL, "
+                            + "name VARCHAR(" + HomeNames.MAX_LENGTH + ") NOT NULL, "
+                            + "world VARCHAR(255) NOT NULL, "
+                            + "x DOUBLE NOT NULL, "
+                            + "y DOUBLE NOT NULL, "
+                            + "z DOUBLE NOT NULL, "
+                            + "yaw DOUBLE NOT NULL, "
+                            + "pitch DOUBLE NOT NULL, "
+                            + "created_at BIGINT NOT NULL, "
+                            + "updated_at BIGINT NOT NULL, "
+                            + "PRIMARY KEY (uuid, name)"
+                            + ")" + dialect.tableOptions()))
     );
 
     /** The schema version this build reads and writes. */

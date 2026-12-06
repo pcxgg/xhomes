@@ -26,8 +26,7 @@ class SettingsTest {
         assertFalse(settings.debug());
         assertEquals(StorageType.SQLITE, settings.storage().type());
         assertEquals(StorageSettings.DEFAULT_TABLE_PREFIX, settings.storage().tablePrefix());
-        // TEMPLATE-SAMPLE: the sample feature's settings.
-        assertEquals(SampleSettings.DEFAULTS, settings.seen());
+        assertEquals(HomesSettings.DEFAULTS, settings.homes());
         assertEquals(List.of(), problems);
     }
 
@@ -37,8 +36,7 @@ class SettingsTest {
         assertTrue(settings.updateChecker());
         assertTrue(settings.metrics());
         assertFalse(settings.webhooks().enabled());
-        // TEMPLATE-SAMPLE: FIRST_JOIN is the sample feature's webhook event.
-        assertFalse(settings.webhooks().sends(WebhookSettings.Event.FIRST_JOIN));
+        assertFalse(settings.webhooks().sends(WebhookSettings.Event.HOME_SET));
     }
 
     @Test
@@ -47,6 +45,28 @@ class SettingsTest {
                 "metrics", Map.of("enabled", false)), new java.util.ArrayList<>());
         assertFalse(settings.updateChecker());
         assertFalse(settings.metrics());
+    }
+
+    @Test
+    void ranksAreReadWithTheirLimitsAndTheirNamesInLowerCase() {
+        List<String> problems = new java.util.ArrayList<>();
+        Settings settings = read(Map.of("homes", Map.of("default-name", "Base", "default-limit", 2,
+                "limits", Map.of("VIP", 5, "mvp", "10"))), problems);
+        assertEquals("base", settings.homes().defaultName());
+        assertEquals(2, settings.homes().limits().defaultLimit());
+        assertEquals(Map.of("vip", 5, "mvp", 10), settings.homes().limits().ranks());
+        assertEquals(List.of(), problems);
+    }
+
+    @Test
+    void aBadLimitRankOrDefaultNameIsReportedAndLeftOut() {
+        List<String> problems = new java.util.ArrayList<>();
+        Settings settings = read(Map.of("homes", Map.of("default-name", "my home", "default-limit", -4,
+                "limits", Map.of("vip", "many", "bad rank", 5, "mvp", 2000, "elite", 7))), problems);
+        assertEquals("home", settings.homes().defaultName());
+        assertEquals(3, settings.homes().limits().defaultLimit());
+        assertEquals(Map.of("elite", 7), settings.homes().limits().ranks());
+        assertEquals(5, problems.size(), problems.toString());
     }
 
     @Test

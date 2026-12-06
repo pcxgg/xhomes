@@ -21,8 +21,8 @@ class CommandTest extends PluginTestSupport {
         List<String> lines = lines(player);
 
         assertTrue(lines.get(0).contains("xHomes"), lines.toString());
-        // TEMPLATE-SAMPLE: seen is the sample feature's subcommand; check one of yours instead.
-        assertTrue(lines.stream().anyMatch(line -> line.contains("/xh seen <player>")), lines.toString());
+        assertTrue(lines.stream().anyMatch(line -> line.contains("/xh home [name]")), lines.toString());
+        assertTrue(lines.stream().anyMatch(line -> line.contains("/xh delete <name>")), lines.toString());
         assertFalse(lines.stream().anyMatch(line -> line.contains("reload")), lines.toString());
     }
 
@@ -67,8 +67,7 @@ class CommandTest extends PluginTestSupport {
         console("xh reload");
 
         assertTrue(consoleLines().get(0).startsWith("Reload failed, the previous settings stay active"));
-        // TEMPLATE-SAMPLE: the sample feature's switch; check a setting of your own.
-        assertTrue(plugin.settings().seen().enabled());
+        assertEquals(3, plugin.settings().homes().limits().defaultLimit());
     }
 
     @Test
@@ -82,11 +81,19 @@ class CommandTest extends PluginTestSupport {
     }
 
     @Test
+    void theConsoleIsToldThatHomesNeedAPlayer() {
+        console("xh set base");
+        console("xh list");
+        assertEquals(List.of("Only players can use this.", "Only players can use this."), consoleLines());
+    }
+
+    @Test
     void infoShowsTheVersionPlatformAndDatabase() {
         console("xh info");
         List<String> lines = consoleLines();
         assertTrue(lines.get(0).contains("on Paper"), lines.toString());
         assertTrue(lines.get(1).contains("SQLite (data.db)") && lines.get(1).contains("connected"), lines.toString());
+        assertEquals("Homes: 0, unsaved changes: 0", lines.get(2));
         // Metrics are on only with a bStats id (--bstats-id), whatever metrics.enabled says.
         assertTrue(lines.contains("Update checker: on, metrics: " + (plugin.metricsOn() ? "on" : "off")
                 + ", webhooks: off"), lines.toString());
@@ -96,10 +103,10 @@ class CommandTest extends PluginTestSupport {
     void subcommandsAreCompletedForWhatTheSenderMayUse() {
         PlayerMock player = server.addPlayer("Alice");
         XHomesCommand command = new XHomesCommand(plugin);
-        // TEMPLATE-SAMPLE: seen is the sample feature's subcommand.
-        assertEquals(List.of("help", "seen"), command.complete(player, new String[] {""}));
-        assertEquals(List.of("help", "seen", "reload", "info"), command.complete(server.getConsoleSender(),
-                new String[] {""}));
+        assertEquals(List.of("help", "home", "set", "delete", "list"), command.complete(player, new String[] {""}));
+        assertEquals(List.of("help", "home", "set", "delete", "list", "reload", "info"),
+                command.complete(server.getConsoleSender(), new String[] {""}));
+        assertEquals(List.of("delete", "del"), command.complete(player, new String[] {"de"}));
         assertEquals(List.of("version"), command.complete(server.getConsoleSender(), new String[] {"v"}));
     }
 }

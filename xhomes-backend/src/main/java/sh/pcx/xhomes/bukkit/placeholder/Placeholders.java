@@ -1,15 +1,18 @@
 package sh.pcx.xhomes.bukkit.placeholder;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.bukkit.entity.Player;
 import sh.pcx.xhomes.bukkit.XHomesPlugin;
-import sh.pcx.xhomes.common.model.PlayerRecord;
+import sh.pcx.xhomes.common.model.Home;
+import sh.pcx.xhomes.common.model.HomeLimits;
 
 /**
  * The values of {@code %xhomes_<name>%}, independent of PlaceholderAPI so they can be tested and
  * reused (a PlaceholderAPI expansion only forwards to {@link #resolve}). Reads the data cache
- * only, so it is safe on any thread and never blocks.
+ * and, for the limit, the online player's permissions; it never blocks.
  */
 public final class Placeholders {
 
@@ -32,15 +35,22 @@ public final class Placeholders {
         if (player == null) {
             return Optional.empty();
         }
-        // TEMPLATE-SAMPLE begin: the sample feature's placeholders.
-        Optional<PlayerRecord> record = plugin.data().player(player);
+        List<Home> homes = plugin.data().homes(player);
         return switch (key) {
-            // A player not recorded yet has joined 0 times.
-            case "joins" -> Optional.of(String.valueOf(record.map(PlayerRecord::joins).orElse(0)));
-            case "first_seen" -> Optional.of(record.map(r -> plugin.messages().duration(plugin.data().now()
-                    - r.firstSeen())).orElse(""));
+            case "homes" -> Optional.of(String.valueOf(homes.size()));
+            case "names" -> Optional.of(String.join(", ", homes.stream().map(Home::name).toList()));
+            case "limit" -> {
+                // A limit depends on permissions, which only an online player has.
+                Player online = plugin.getServer().getPlayer(player);
+                if (online == null) {
+                    yield Optional.of("");
+                }
+                int limit = plugin.homeLimit(online);
+                yield Optional.of(limit == HomeLimits.UNLIMITED
+                        ? plugin.text().plain(plugin.messages().get("home-limit-unlimited"), java.util.Map.of())
+                        : String.valueOf(limit));
+            }
             default -> Optional.empty();
         };
-        // TEMPLATE-SAMPLE end
     }
 }

@@ -24,11 +24,9 @@ public record WebhookSettings(boolean enabled, String url, String username, Stri
      * {@code color}; the defaults below are used for whatever a section leaves out.
      */
     public enum Event {
-        // TEMPLATE-SAMPLE: the sample feature's event. Replace it with your plugin's events and
-        // their sections in config.yml.
-        /** A player joined for the first time. */
-        FIRST_JOIN("first-join", "{player} joined for the first time",
-                "**{player}** joined the server for the first time.", 0x3498DB);
+        /** A player set a home they did not have before. */
+        HOME_SET("home-set", "{player} set a home",
+                "**{player}** set the home **{home}** in {world}.", 0x3498DB);
 
         private final String key;
         private final String title;
