@@ -1,0 +1,93 @@
+[CENTER]
+[IMG]https://raw.githubusercontent.com/pcxgg/branding/main/xhomes/branding/BANNER.png[/IMG]
+
+[SIZE=4]Set named homes and teleport to them, with a limit per rank[/SIZE]
+
+[IMG]https://img.shields.io/github/v/release/pcxgg/xhomes?style=flat-square[/IMG]
+[/CENTER]
+
+TEMPLATE-SAMPLE: What it is, Features, Commands, Permissions and Configuration below describe the sample "seen" feature. Rewrite them for your plugin, then delete this line (BBCode has no comments, so it shows on the page until you do).
+[SIZE=5][B]What it is[/B][/SIZE]
+xHomes remembers when every player joined your server and how often, and lets staff look it up with one command. It works on a single server out of the box, with no database to set up.
+
+On a network, point every server at one MySQL or MariaDB database and the counts are shared.
+
+[SIZE=5][B]Features[/B][/SIZE]
+[LIST]
+[*][B]Join history[/B] - how often each player joined, and when they were last online
+[*][B]Lookups[/B] - /xh seen <player> for anyone who has ever joined
+[*][B]Welcome back[/B] - returning players are greeted with their join count
+[*][B]One jar for Spigot, Paper and Folia[/B] - from 1.21.1 to 26.3
+[*][B]No setup[/B] - SQLite by default; MySQL or MariaDB to share data between servers
+[*][B]Integrations[/B] - PlaceholderAPI placeholders and Discord webhook messages
+[*][B]Your words[/B] - every message is in messages.yml, in MiniMessage format
+[*][B]Safe reloads[/B] - a broken config.yml never stops the plugin; the last working one is kept
+[/LIST]
+
+[SIZE=5][B]Downloads[/B][/SIZE]
+The download on this page is the server plugin for Spigot, Paper and Folia.
+[LIST]
+[*][B]XHomes-<version>.jar[/B] - your Spigot, Paper or Folia server (this page)
+[/LIST]
+
+[SIZE=5][B]Requirements[/B][/SIZE]
+[LIST]
+[*]Spigot, Paper or Folia, 1.21.1 to 26.3
+[*]Java 21 or newer (Minecraft 26.x servers need Java 25)
+[*]No database needed on a single server (SQLite is built in)
+[*]Optional: PlaceholderAPI
+[/LIST]
+Tested by hand and by an automated end-to-end suite that boots real Paper, Folia and Spigot servers and plays through them with bots.
+
+[SIZE=5][B]Installation[/B][/SIZE]
+[LIST=1]
+[*]Put XHomes-<version>.jar in your server's plugins folder and start the server once
+[*]Adjust plugins/XHomes/config.yml if you like; the defaults work as they are
+[*]Run /xh reload
+[/LIST]
+
+[SIZE=5][B]Commands[/B][/SIZE] (/xhomes, /xh)
+[CODE]
+/xh help              The commands you may use
+/xh seen <player>     When a player was last online and how often they joined
+/xh info              Version, platform and database state
+/xh reload            Reload config.yml and the messages
+[/CODE]
+
+[SIZE=5][B]Permissions[/B][/SIZE]
+[CODE]
+xhomes.admin     All commands (op)
+xhomes.seen      /xh seen (everyone)
+xhomes.info      /xh info (op)
+xhomes.reload    /xh reload (op)
+xhomes.notify    Told on join when a newer release is out (op)
+[/CODE]
+
+[SIZE=5][B]Configuration[/B][/SIZE]
+[CODE]
+language: "en"
+seen:
+  enabled: true
+  welcome-back: true
+storage:
+  type: "sqlite"   # or "mysql" for MySQL and MariaDB
+update-checker:
+  enabled: true
+metrics:
+  enabled: true
+webhooks:
+  enabled: false
+[/CODE]
+Every message is in messages.yml. The full reference is in the [URL='https://github.com/pcxgg/xhomes#configuration']README[/URL].
+
+[SIZE=5][B]Links[/B][/SIZE]
+[LIST]
+[*][URL='https://github.com/pcxgg/xhomes']Source code and documentation[/URL]
+[*][URL='https://github.com/pcxgg/xhomes/releases']GitHub Releases[/URL]
+[*][URL='https://github.com/pcxgg/xhomes/blob/main/CHANGELOG.md']Changelog[/URL]
+[*][URL='https://github.com/pcxgg/xhomes/issues']Report a bug or request a feature[/URL]
+[/LIST]
+
+[SIZE=5][B]Support development[/B][/SIZE]
+xHomes is free and open source. If it is useful on your server, a donation helps keep it maintained.
+[CENTER][URL='https://www.paypal.com/donate/?hosted_button_id=LU5GCGRG985YY'][IMG]https://raw.githubusercontent.com/pcxgg/branding/main/xhomes/branding/DONATE.png[/IMG][/URL][/CENTER]

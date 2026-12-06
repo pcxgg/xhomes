@@ -1,0 +1,55 @@
+# pcxgg forks: the Gradle build resolves the plugwright Gradle plugin 3.1.0-pcx.1 and MockBukkit
+# mockbukkit-v26.3:4.118.0-pcx.1 from mavenLocal (neither is published), so every job runs
+# .github/actions/bootstrap-forks, which builds both before the first Gradle step.
+#
+# The plugwright e2e suite (./gradlew :xhomes-backend:plugwrightTest and the Folia and Spigot
+# tasks) is not run here: it needs the plugwright runner checked out next to this repository
+# and boots real servers. Run it locally before a release.
+#
+# Every action is pinned to a full commit SHA with its version in a comment; Dependabot keeps
+# both up to date.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Java 25
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Bootstrap pcxgg forks
+        uses: ./.github/actions/bootstrap-forks
+
+      # `build` runs every module's JUnit suite (common, and the backend on MockBukkit 26.3 plus
+      # the Spigot text layer) and produces the shaded jars.
+      - name: Build and test
+        run: ./gradlew build
+
+      - name: Upload jars
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: "XHomes"
+          path: |
+            xhomes-backend/build/libs/XHomes-*.jar
+            !**/*-plain.jar
+          retention-days: 7

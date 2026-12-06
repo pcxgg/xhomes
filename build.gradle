@@ -1,0 +1,38 @@
+// Root aggregator for xHomes.
+//
+// Modules:
+//   :xhomes-common    settings model, config migrations, storage (SQLite + MySQL/MariaDB),
+//                     schema migrations and the cached data service. No server or proxy
+//                     API imports; shaded into every plugin jar.
+//   :xhomes-backend   the Spigot/Paper/Folia plugin (one jar for all three).
+//
+// Dependency versions live in gradle/libs.versions.toml.
+allprojects {
+    group = 'sh.pcx'
+    version = '1.0.0'
+}
+
+subprojects {
+    plugins.withId('java') {
+        java {
+            // Paper 26.x API jars (test classpath) need a Java 25 compiler; the bytecode we
+            // ship is Java 21 (options.release below) so the jars load on 1.21.x servers,
+            // which run on Java 21.
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(25)
+            }
+        }
+        tasks.withType(JavaCompile).configureEach {
+            options.encoding = 'UTF-8'
+            options.release = 21
+            options.compilerArgs << '-Xlint:all,-processing,-serial,-classfile' << '-parameters'
+        }
+        tasks.withType(Test).configureEach {
+            useJUnitPlatform()
+            testLogging {
+                events 'failed', 'skipped'
+                exceptionFormat = 'full'
+            }
+        }
+    }
+}

@@ -1,0 +1,86 @@
+# xHomes configuration.
+#
+# Changes take effect with /xh reload, except the storage section, which needs a server
+# restart. A value xHomes cannot use is replaced by its default and reported in the
+# console (and by /xh reload).
+
+# The layout of this file. Do not change it: xHomes updates it (and keeps a backup of
+# the old file) when a new version moves settings.
+config-version: 1
+
+# Language of the messages. English uses messages.yml; another language uses
+# messages_<language>.yml, which is created in this folder on first use. Messages missing from
+# a translation are shown in English.
+language: "en"
+
+# TEMPLATE-SAMPLE: the sample feature's section. Replace it with your own feature's settings.
+# Remembers when each player joined, for /xh seen <player>.
+seen:
+  # Record joins and answer /xh seen.
+  enabled: true
+  # Greet a returning player with how often they have joined.
+  welcome-back: true
+
+# Log extra detail about what xHomes does.
+debug: false
+
+# Look for a newer xHomes release when the server starts. This reads one small file
+# from GitHub (raw.githubusercontent.com); nothing is downloaded or installed. A newer release
+# is logged in the console, and players with the xhomes.notify permission are told when they
+# join.
+update-checker:
+  enabled: true
+
+# Anonymous usage statistics on bStats (https://bstats.org/): how many servers run
+# xHomes, on which versions. Switch it off here, or for every plugin at once in
+# plugins/bStats/config.yml.
+metrics:
+  enabled: true
+
+# Discord webhook messages. Sending happens in the background: a slow or failing Discord never
+# affects the game. Player names are escaped, and the messages cannot ping anyone.
+webhooks:
+  enabled: false
+  # Server settings > Integrations > Webhooks > Copy Webhook URL.
+  url: ""
+  # Name and avatar the messages are posted with. Empty = the webhook's own.
+  username: "xHomes"
+  avatar-url: ""
+  # One embed per event. Placeholders: {player}, {uuid}. Colours: "#RRGGBB".
+  # TEMPLATE-SAMPLE: the sample feature's event. Replace it with your plugin's events.
+  first-join:
+    enabled: true
+    title: "{player} joined for the first time"
+    description: "**{player}** joined the server for the first time."
+    color: "#3498DB"
+
+storage:
+  # sqlite: a file in this plugin's folder; nothing to set up.
+  # mysql: a MySQL or MariaDB server, to share data between servers.
+  type: "sqlite"
+  # Prefix of every table xHomes creates (letters, digits, underscores).
+  table-prefix: "xhomes_"
+  # How often the data is re-read, to pick up changes made on other servers.
+  refresh-interval-seconds: 30
+  # Pause between attempts while the database is unreachable.
+  retry-interval-seconds: 10
+  sqlite:
+    # File name in the plugin folder, or an absolute path.
+    file: "data.db"
+  mysql:
+    host: "localhost"
+    port: 3306
+    database: "minecraft"
+    username: "root"
+    password: ""
+    # Require an encrypted connection.
+    ssl: false
+    # Extra JDBC driver properties, for example:
+    #   properties:
+    #     serverTimezone: "UTC"
+    properties: {}
+  pool:
+    # Connections kept open to MySQL/MariaDB.
+    maximum-size: 2
+    # Milliseconds to wait for a connection before a query fails.
+    connection-timeout-ms: 5000

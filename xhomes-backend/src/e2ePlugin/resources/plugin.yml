@@ -1,0 +1,13 @@
+name: XHomesE2E
+version: '1'
+main: test.xhomese2e.E2EHelperPlugin
+api-version: '1.21'
+folia-supported: true
+description: E2E test helper for xHomes; never shipped
+commands:
+  xhomese2e:
+    description: E2E helper
+    permission: xhomese2e.use
+permissions:
+  xhomese2e.use:
+    default: op

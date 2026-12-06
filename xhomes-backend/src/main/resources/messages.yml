@@ -1,0 +1,79 @@
+# xHomes messages, in MiniMessage format: https://docs.advntr.dev/minimessage/format
+#
+# Placeholders are written as tags, for example <player>. Their values are inserted as plain
+# text. A key missing here falls back to the built-in text, so you only need to keep the
+# messages you change.
+
+# ---------------------------------------------------------------- commands
+
+no-permission: "<red>You don't have permission to do that."
+# <label>: the command as typed.
+unknown-subcommand: "<red>Unknown subcommand. Use <white>/<label> help</white>."
+# <usage>: the subcommand's syntax.
+usage: "<red>Usage: <white><usage>"
+# <player>: the name that was looked up. TEMPLATE-SAMPLE: worded for the sample "seen" feature.
+player-not-found: "<red>No player called <white><player></white> has been seen here."
+# <error>: what went wrong.
+storage-error: "<red>The database could not be read: <error>"
+
+# <version>: the plugin version.
+help-header: "<gold><bold>xHomes</bold></gold> <gray>v<version>"
+# <usage>: the syntax, <description>: one of the help-* lines below.
+help-entry: "<yellow><usage></yellow> <gray>- <description>"
+help-reload: "Reload config.yml and the messages"
+help-info: "Show the version, platform and database state"
+# TEMPLATE-SAMPLE: the sample feature's help line.
+help-seen: "Show when a player was last online"
+
+reload-done: "<green>xHomes reloaded."
+# <problem>: a setting that was replaced by its default.
+reload-problem: "<yellow>config.yml: <problem>"
+# <error>: why the files could not be read.
+reload-failed: "<red>Reload failed, the previous settings stay active: <error>"
+reload-storage-changed: "<yellow>The storage settings changed; they take effect after a server restart."
+
+# <version>, <platform>: Paper, Folia or Spigot.
+info-header: "<gold><bold>xHomes</bold></gold> <gray>v<version> on <platform>"
+# <storage>: the database, <state>: one of the info-state-* lines.
+info-storage: "<gray>Storage: <white><storage></white> (<state>)"
+info-state-connected: "connected"
+info-state-loading: "loading"
+info-state-disconnected: "not connected"
+info-state-failing: "failing, retrying"
+# <players>: players in the cache, <pending>: changes not yet saved.
+info-data: "<gray>Players: <white><players></white>, unsaved changes: <white><pending>"
+# <error>: the last database error.
+info-error: "<red>Last error: <error>"
+# <updates>, <metrics>, <webhooks>: state-on or state-off.
+info-features: "<gray>Update checker: <white><updates></white>, metrics: <white><metrics></white>, webhooks: <white><webhooks>"
+
+# ---------------------------------------------------------------- update checker
+
+# Sent on join to players with xhomes.notify. <latest>: the newer release, <version>: the
+# running one, <url>: where to download it.
+update-available: "<gold>xHomes <white><latest></white> is available; this server runs <version>. <gray><url>"
+
+# ---------------------------------------------------------------- seen (TEMPLATE-SAMPLE)
+
+# Sent to a returning player. <player>, <joins>: how often they joined, this time included.
+welcome-back: "<green>Welcome back, <player>! This is join number <joins>."
+# <player>, <joins>, <first>: how long ago they first joined.
+seen-online: "<yellow><player></yellow> <gray>is online now; joined <white><joins></white> times, first <first> ago."
+# <player>, <joins>, <time>: how long ago they last joined.
+seen-offline: "<yellow><player></yellow> <gray>was last seen <white><time></white> ago; joined <white><joins></white> times."
+
+# ---------------------------------------------------------------- units
+
+# Written after the number: 1d 2h 3m 4s.
+unit-day: "d"
+unit-hour: "h"
+unit-minute: "m"
+unit-second: "s"
+# A span that never ends.
+duration-permanent: "permanent"
+
+# ---------------------------------------------------------------- states
+
+# A switch that is on or off, where a message shows one.
+state-on: "on"
+state-off: "off"

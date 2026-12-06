@@ -1,0 +1,32 @@
+plugins {
+    id 'java-library'
+}
+
+// Platform-neutral core. It must never import a server or proxy API (org.bukkit and the like).
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Connection pool. Shaded and relocated by every plugin jar (no server ships HikariCP).
+    // Its only dependency, slf4j-api, is provided by Spigot and Paper.
+    api libs.hikari
+
+    testImplementation platform(libs.junit.bom)
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.platform.launcher
+    // Drivers for the storage tests: SQLite always runs against a temp file; the
+    // MySQL/MariaDB tests run only when XHOMES_TEST_MYSQL_URL points at a real server.
+    testRuntimeOnly libs.sqlite
+    testRuntimeOnly libs.mysql
+    testRuntimeOnly libs.slf4j.nop
+}
+
+tasks.named('test') {
+    // sqlite-jdbc loads its native library through System.load.
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    // Set XHOMES_TEST_MYSQL_URL (mysql://user:password@host:port/database) to run the
+    // storage tests against a real MySQL/MariaDB server as well; they are skipped otherwise.
+    inputs.property('mysqlUrlSet', providers.environmentVariable('XHOMES_TEST_MYSQL_URL').isPresent())
+}

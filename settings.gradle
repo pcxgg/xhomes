@@ -1,0 +1,16 @@
+// plugwright 3.1.0-pcx.1 (the pcxgg fork that runs the e2e bots on Minecraft 26.3) is not on
+// the Gradle Plugin Portal. It is resolved from mavenLocal: publish it with
+// `cd ../plugwright/gradle-plugin && ./gradlew publishToMavenLocal`, or let CI build it with
+// .github/actions/bootstrap-forks.
+pluginManagement {
+    repositories {
+        mavenLocal()
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'XHomes'
+
+include 'xhomes-common'
+include 'xhomes-backend'

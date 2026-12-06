@@ -1,0 +1,77 @@
+# Publishes a GitHub release when a tag vX.Y.Z is pushed: checks the tag against the project
+# version, runs the tests, and attaches the jars with the matching CHANGELOG.md section as the
+# release notes. Every action is pinned to a full commit SHA with its version in a comment.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Java 25
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Bootstrap pcxgg forks
+        uses: ./.github/actions/bootstrap-forks
+
+      # A tag that does not match the build's version would publish jars named (and reporting)
+      # a different version than the release.
+      - name: Check the tag against the project version
+        id: version
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          BUILD_VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          if [ "$TAG_VERSION" != "$BUILD_VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match the project version $BUILD_VERSION (build.gradle)" >&2
+            exit 1
+          fi
+          echo "version=$BUILD_VERSION" >> "$GITHUB_OUTPUT"
+
+      # `build` runs the test suites before producing the shaded jars, so a tagged release
+      # cannot ship with failing tests.
+      - name: Build and test
+        run: ./gradlew build
+
+      # The release body is the matching "## [X.Y.Z]" section of CHANGELOG.md.
+      - name: Extract release notes from CHANGELOG
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/        { exit }
+            found                    { print }
+          ' CHANGELOG.md > .release-notes.md
+          if [ ! -s .release-notes.md ]; then
+            echo "CHANGELOG.md has no section for version $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          name: xHomes ${{ github.ref_name }}
+          files: |
+            xhomes-backend/build/libs/XHomes-${{ steps.version.outputs.version }}.jar
+          body_path: .release-notes.md
+          fail_on_unmatched_files: true
+          make_latest: 'true'

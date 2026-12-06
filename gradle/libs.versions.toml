@@ -1,0 +1,59 @@
+# Gradle version catalog: single source of truth for dependency versions.
+# Everything here is pinned; there are no dynamic versions or floating snapshots.
+[versions]
+# Paper API the PAPER source set compiles against: the OLDEST supported server, on purpose.
+# A jar compiled against a newer API binds method descriptors that do not exist on older
+# servers (Paper 26.3 ships Adventure 5; 26.1.2 and 1.21.x ship Adventure 4) and dies with
+# NoSuchMethodError there, while the reverse is safe. 1.21.1 is the first 1.21.x API most
+# servers ran and has the region/entity/global/async schedulers and AsyncTabCompleteEvent.
+# Commands go through Bukkit's CommandExecutor on every platform, not Paper's Brigadier API.
+# Paper only ever published 1.21.x as -SNAPSHOT, so this is the final timestamped build of
+# 1.21.1-R0.1-SNAPSHOT: a unique, immutable snapshot version.
+paper = "1.21.1-R0.1-20250328.161643-128"
+# Spigot API for the backend's main source set: the build-time guard that the code every
+# platform runs uses Bukkit/Spigot API only (no Paper, no Adventure). Final timestamped build of
+# 1.21.1-R0.1-SNAPSHOT from hub.spigotmc.org: a unique, immutable snapshot version.
+spigot = "1.21.1-R0.1-20241022.152140-54"
+# Adventure for Spigot, which ships none: shaded and relocated into the backend jar and only
+# loaded on Spigot. MiniMessage is pinned to the adventure-api version the platform was built on.
+adventure-platform = "4.4.1"
+adventure-spigot = "4.21.0"
+# Paper API for the TEST classpath: the newest server, which is what MockBukkit 26.3 mocks.
+paper-test = "26.3.build.181-stable"
+# pcxgg fork of MockBukkit for Minecraft 26.3; mavenLocal only (see bootstrap-forks).
+mockbukkit = "4.118.0-pcx.1"
+# PlaceholderAPI, a soft dependency of the backend: compiled against, never shaded.
+placeholderapi = "2.12.2"
+hikari = "7.1.0"
+bstats = "3.2.1"
+# Bundled by Spigot and Paper; test-only for the backend.
+mysql = "9.7.0"
+sqlite = "3.53.2.0"
+slf4j = "2.0.17"
+junit = "6.1.0"
+shadow = "9.4.2"
+# pcxgg fork of plugwright (e2e bots on Minecraft 26.3); mavenLocal only (see settings.gradle).
+plugwright = "3.1.0-pcx.1"
+
+[libraries]
+paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
+spigot-api = { module = "org.spigotmc:spigot-api", version.ref = "spigot" }
+adventure-platform-bukkit = { module = "net.kyori:adventure-platform-bukkit", version.ref = "adventure-platform" }
+adventure-minimessage-spigot = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure-spigot" }
+# Test only (spigotTest): the shipped jar flattens components itself.
+adventure-plain-spigot = { module = "net.kyori:adventure-text-serializer-plain", version.ref = "adventure-spigot" }
+paper-api-test = { module = "io.papermc.paper:paper-api", version.ref = "paper-test" }
+mockbukkit = { module = "org.mockbukkit.mockbukkit:mockbukkit-v26.3", version.ref = "mockbukkit" }
+placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
+hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
+bstats = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
+mysql = { module = "com.mysql:mysql-connector-j", version.ref = "mysql" }
+sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+plugwright = { id = "io.github.drownek.plugwright", version.ref = "plugwright" }

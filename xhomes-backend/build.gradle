@@ -1,0 +1,452 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+    id 'java'
+    alias(libs.plugins.shadow)
+    // End-to-end tests on real Paper, Folia and Spigot servers; see the plugwright block at the end.
+    alias(libs.plugins.plugwright)
+}
+
+// The Spigot / Paper / Folia plugin: one jar for all three.
+//
+// Source sets, and what each may compile against:
+//   main    Bukkit-level code every platform runs (listeners, commands, events, config).
+//           Compiled against spigot-api ONLY. This is the build-time guard: a Paper or
+//           Adventure type used here is a compile error, so nothing in it can break Spigot.
+//   paper   Paper and Folia: region/entity/global/async schedulers, native Adventure and
+//           MiniMessage, async tab completion. Compiled against the OLDEST supported Paper API
+//           (1.21.1, Adventure 4; see gradle/libs.versions.toml) and only loaded on Paper/Folia.
+//   spigot  Spigot: MiniMessage and adventure-platform-bukkit, which Spigot does not ship.
+//           Only loaded on Spigot.
+// main picks the paper or the spigot implementation at startup by class detection (see
+// sh.pcx.xhomes.bukkit.platform.PlatformType) and loads it by name.
+//
+// Adventure for Spigot is relocated to sh.pcx.xhomes.lib.kyori. That relocation must not
+// touch the paper classes, which call Paper's own (net.kyori) Adventure; a relocated Component
+// passed to Player#sendMessage would throw NoSuchMethodError. So the spigot classes and their
+// Adventure dependencies are relocated in a separate jar first (spigotAdventureJar), which the
+// plugin jar then includes as-is, without any net.kyori relocation of its own.
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven {
+        url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/'
+        content { includeGroup 'org.spigotmc' }
+    }
+    maven {
+        url = 'https://repo.extendedclip.com/releases/'
+        content { includeGroup 'me.clip' }
+    }
+    // MockBukkit 26.3 comes from the pcxgg fork, published to mavenLocal (see bootstrap-forks).
+    mavenLocal {
+        content { includeGroup 'org.mockbukkit.mockbukkit' }
+    }
+}
+
+sourceSets {
+    paper
+    spigot
+    // Unit tests of the spigot source set on the classpath it has on a Spigot server: the
+    // 1.21.1 spigot-api and the (unrelocated) Adventure 4 it shades, without MockBukkit, whose
+    // Paper 26.3 API brings Adventure 5. Run by the spigotTest task, part of `check`.
+    spigotTest
+    // E2E-only helper plugin (never shipped), staged next to XHomes on the e2e servers.
+    e2ePlugin
+}
+
+dependencies {
+    compileOnly libs.spigot.api
+    // Soft dependency: the expansion class is only loaded when PlaceholderAPI is installed.
+    compileOnly(libs.placeholderapi) { transitive = false }
+    // Shaded. HikariCP comes with it and is relocated below; the JDBC drivers (sqlite-jdbc,
+    // mysql-connector-j) and slf4j-api are part of every Spigot and Paper server.
+    implementation project(':xhomes-common')
+    // Anonymous usage metrics. bStats refuses to run unless it is relocated (see shadowJar).
+    implementation libs.bstats
+
+    paperCompileOnly libs.paper.api
+    paperCompileOnly sourceSets.main.output
+    paperCompileOnly project(':xhomes-common')
+
+    spigotCompileOnly libs.spigot.api
+    spigotCompileOnly sourceSets.main.output
+    spigotCompileOnly project(':xhomes-common')
+    // The approved Spigot libraries (see the pcx-plugin dependency list): the platform bridge
+    // and MiniMessage, nothing else. Plain text comes from adventure-api's ComponentFlattener.
+    spigotImplementation libs.adventure.platform.bukkit
+    spigotImplementation libs.adventure.minimessage.spigot
+
+    e2ePluginCompileOnly libs.spigot.api
+
+    spigotTestImplementation sourceSets.spigot.output
+    spigotTestImplementation sourceSets.main.output
+    spigotTestImplementation project(':xhomes-common')
+    spigotTestImplementation libs.spigot.api
+    spigotTestImplementation libs.adventure.platform.bukkit
+    spigotTestImplementation libs.adventure.minimessage.spigot
+    // Test only: turns components into text for the assertions.
+    spigotTestImplementation libs.adventure.plain.spigot
+    spigotTestImplementation platform(libs.junit.bom)
+    spigotTestImplementation libs.junit.jupiter
+    spigotTestRuntimeOnly libs.junit.platform.launcher
+
+    // Tests run on the NEWEST server API (Paper 26.3, Adventure 5), which is what MockBukkit
+    // mocks, with the paper source set on the classpath (MockBukkit is detected as Paper).
+    testImplementation sourceSets.paper.output
+    testImplementation libs.paper.api.test
+    testImplementation(libs.placeholderapi) { transitive = false }
+    testImplementation(libs.mockbukkit) {
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'org.jetbrains.kotlinx'
+    }
+    testImplementation platform(libs.junit.bom)
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.platform.launcher
+    testRuntimeOnly libs.sqlite
+    testRuntimeOnly libs.mysql
+}
+
+// The 26.3 test classpath (paper-api, MockBukkit) is Java 25 bytecode, so the tests are
+// compiled for Java 25. The shipped source sets stay on Java 21 (root build.gradle).
+tasks.named('compileTestJava') {
+    options.release = 25
+}
+['testCompileClasspath', 'testRuntimeClasspath'].each { name ->
+    configurations.named(name) {
+        attributes { attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25) }
+    }
+}
+
+tasks.named('test') {
+    // sqlite-jdbc loads its native library through System.load.
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    // Keeps the update checker off the network: nothing listens on port 1.
+    systemProperty 'xhomes.update-checker.url', 'http://127.0.0.1:1/versions.json'
+}
+
+def spigotTest = tasks.register('spigotTest', Test) {
+    description = 'Runs the unit tests of the Spigot text layer on spigot-api and Adventure 4.'
+    group = 'verification'
+    testClassesDirs = sourceSets.spigotTest.output.classesDirs
+    classpath = sourceSets.spigotTest.runtimeClasspath
+}
+tasks.named('check') {
+    dependsOn spigotTest
+}
+
+def pluginVersion = version
+tasks.named('processResources') {
+    inputs.property('version', pluginVersion)
+    filesMatching('plugin.yml') {
+        // A literal replacement, not expand(): Groovy's template engine would also read every
+        // backslash and dollar sign in the file (in the description, say) as its own syntax. Only
+        // on the version: line, so a description that mentions ${version} keeps it as written.
+        def versionText = pluginVersion.toString()
+        filter { String line -> line.startsWith('version:') ? line.replace('${version}', versionText) : line }
+    }
+}
+
+// The spigot source set with Adventure, relocated. Consumed by shadowJar below.
+def spigotAdventureJar = tasks.register('spigotAdventureJar', ShadowJar) {
+    archiveFileName = 'spigot-adventure.jar'
+    destinationDirectory = layout.buildDirectory.dir('intermediate')
+    from sourceSets.spigot.output
+    configurations.add(project.configurations.spigotRuntimeClasspath)
+    dependencies {
+        // Spigot ships Gson; annotations are compile-time only.
+        exclude(dependency('com.google.code.gson:gson'))
+        exclude(dependency('org.jetbrains:annotations'))
+        exclude(dependency('org.jspecify:jspecify'))
+    }
+    relocate 'net.kyori', 'sh.pcx.xhomes.lib.kyori'
+    mergeServiceFiles()
+    exclude 'META-INF/maven/**', 'META-INF/MANIFEST.MF', 'module-info.class', 'META-INF/versions/*/module-info.class'
+}
+
+tasks.named('shadowJar', ShadowJar) {
+    archiveBaseName = 'XHomes'
+    archiveClassifier = ''
+    from sourceSets.paper.output
+    from(spigotAdventureJar.map { zipTree(it.archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+    dependencies {
+        // Provided by every server; HikariCP's only dependency.
+        exclude(dependency('org.slf4j:slf4j-api'))
+    }
+    relocate 'com.zaxxer.hikari', 'sh.pcx.xhomes.lib.hikari'
+    relocate 'org.bstats', 'sh.pcx.xhomes.lib.bstats'
+    mergeServiceFiles()
+    exclude 'META-INF/maven/**', 'module-info.class', 'META-INF/versions/*/module-info.class'
+}
+
+tasks.named('jar') {
+    archiveClassifier = 'plain'
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('shadowJar')
+}
+
+// ------------------------------------------------------------------ end-to-end tests
+//
+// plugwright boots a real server with the shaded jar and drives it with mineflayer bots. Specs
+// live in src/test/e2e/tests; the runner package is linked from a plugwright checkout next to
+// this repository (../plugwright, the pcxgg fork; see src/test/e2e/package.json). Reports go to
+// build/reports/plugwright/.
+//   ./gradlew :xhomes-backend:plugwrightTest          Paper 26.3 build 181
+//   ./gradlew :xhomes-backend:plugwrightTestFolia     Folia 26.3 build 30
+//   ./gradlew :xhomes-backend:plugwrightTestSpigot    Spigot 26.3 (Spigot build 4665):
+//       built once with BuildTools build 201 (needs network and git, a few minutes) into
+//       src/test/e2e/generated/spigot-buildtools, or -PspigotJar=<server jar>
+//       [-PspigotJarSha256=<hex>].
+// Narrow a run with -PtestFiles=<spec name>.
+//
+// What is pinned, and what is not:
+//   Paper and Folia   the server jar: build number and SHA-256, checked on every download.
+//   Spigot, built     BuildTools (build number and SHA-256) and the Spigot revision it builds
+//                     (--rev 4665). The jar BuildTools produces is not byte-for-byte
+//                     reproducible, so it has no SHA-256 of its own; it is as pinned as the
+//                     BuildTools build and the revision make it.
+//   Spigot, given     -PspigotJar is checked against -PspigotJarSha256 when that is passed
+//                     (a mismatch stops the run). Without it the jar is used unchecked, with a
+//                     warning, and whatever it is it is never taken for build 4665: it is
+//                     marked with its own SHA-256.
+// The ports are this plugin's own block (see the port registry in the pcx-plugin skill) and
+// can be moved so several checkouts run at once:
+//   -Pe2ePort= -Pe2eRconPort= -Pe2eFoliaPort= -Pe2eFoliaRconPort= -Pe2eSpigotPort= -Pe2eSpigotRconPort=
+def minecraftVersion = '26.3'
+def paperBuild = 181
+def paperSha256 = 'cada5af7f14363bc8545c0e973130de9431f6dc678dc612759187695027c27d9'
+def foliaBuild = 30
+def foliaSha256 = 'a49e498c4973edbd1aaac2ca72da72e06ad8d423842f6a9595fab60e33f07cab'
+// The Spigot build BuildTools compiles (hub.spigotmc.org/versions/4665.json), and the
+// BuildTools build that compiles it.
+def spigotBuild = '4665'
+def buildToolsBuild = 201
+def buildToolsSha256 = '81ed06f5ce5fb705b558bf9b3cc2c5c53cdd9742406c5338c452faa13a1e1c24'
+def e2ePort = (findProperty('e2ePort') ?: '25630') as int
+def e2eRconPort = (findProperty('e2eRconPort') ?: '25640') as int
+def foliaPort = (findProperty('e2eFoliaPort') ?: '25631') as int
+def foliaRconPort = (findProperty('e2eFoliaRconPort') ?: '25641') as int
+def spigotPort = (findProperty('e2eSpigotPort') ?: '25632') as int
+def spigotRconPort = (findProperty('e2eSpigotRconPort') ?: '25642') as int
+
+def e2eHelperJar = tasks.register('e2eHelperJar', Jar) {
+    archiveFileName = 'XHomesE2E.jar'
+    destinationDirectory = layout.buildDirectory.dir('e2e-plugins')
+    from sourceSets.e2ePlugin.output
+}
+tasks.matching { it.name.startsWith('plugwright') && it.name != 'plugwrightInit' }.configureEach {
+    dependsOn e2eHelperJar
+}
+
+// The bundled config.yml with debug logging on. Change values here (and fail loudly when the
+// bundled file no longer has them) rather than keeping a second copy of the file.
+def e2eConfig = providers.provider {
+    def text = file('src/main/resources/config.yml').getText('UTF-8')
+    ['debug: false': 'debug: true'].each { from, to ->
+        if (!text.contains(from)) {
+            throw new GradleException("e2e config: '${from}' is no longer in src/main/resources/config.yml")
+        }
+        text = text.replace(from, to)
+    }
+    text
+}
+
+def stageE2eFiles = { files ->
+    files.file('plugins/XHomes/config.yml', e2eConfig.get())
+    files.file('plugins/XHomesE2E.jar', e2eHelperJar.get().archiveFile.get().asFile)
+    // Keep the throwaway e2e servers from reporting to bstats.org.
+    files.file('plugins/bStats/config.yml', 'enabled: false\n')
+}
+// Nothing listens on port 1: the update checker stays off the network.
+def e2eJvmArgs = ['-Xmx2G', '-Dxhomes.update-checker.url=http://127.0.0.1:1/versions.json']
+
+plugwright {
+    testsDir.set(file('src/test/e2e'))
+    environments { envs ->
+        envs.create('local', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            // Paper 26.3 (Adventure 5), the newest server the jar supports, at the build staged
+            // by stagePaperServer. The pcxgg plugwright fork runs the bots on 26.3.
+            spec.minecraftVersion.set(minecraftVersion)
+            spec.acceptEula.set(true)
+            spec.port.set(e2ePort)
+            spec.rconPort.set(e2eRconPort)
+            spec.jvmArgs.set(e2eJvmArgs)
+            spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
+            spec.writeFiles { files -> stageE2eFiles(files) }
+        }
+        envs.create('folia', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            spec.minecraftVersion.set(minecraftVersion)
+            spec.includeInMatrix.set(false)
+            spec.acceptEula.set(true)
+            spec.port.set(foliaPort)
+            spec.rconPort.set(foliaRconPort)
+            spec.jvmArgs.set(e2eJvmArgs)
+            spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
+            spec.writeFiles { files -> stageE2eFiles(files) }
+        }
+        envs.create('spigot', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            spec.minecraftVersion.set(minecraftVersion)
+            spec.includeInMatrix.set(false)
+            spec.acceptEula.set(true)
+            spec.port.set(spigotPort)
+            spec.rconPort.set(spigotRconPort)
+            spec.jvmArgs.set(e2eJvmArgs)
+            spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries',
+                                           'bundler'])
+            spec.writeFiles { files -> stageE2eFiles(files) }
+        }
+    }
+}
+
+def sha256 = { File file ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    file.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        int read
+        while ((read = input.read(buffer)) > 0) {
+            digest.update(buffer, 0, read)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+def download = { String url, File target, String expectedSha256 ->
+    def part = new File(target.parentFile, target.name + '.part')
+    URI.create(url).toURL().withInputStream { input -> part.bytes = input.bytes }
+    def actual = sha256(part)
+    if (actual != expectedSha256) {
+        part.delete()
+        throw new GradleException("${url}: SHA-256 is ${actual}, expected ${expectedSha256}")
+    }
+    target.delete()
+    if (!part.renameTo(target)) {
+        throw new GradleException("Could not move ${part} to ${target}")
+    }
+}
+// Puts the server jar into an environment's run directory (plugwright names it after the
+// environment) with the version marker the provisioner checks, so it never downloads a server
+// of its own, and a marker of the build, so a different pinned build is never mistaken for it.
+// (Not ".paper": that is Paper's own cache directory.)
+def buildMarker = '.server-build'
+def stageInto = { File runDir, File jar, String stamp ->
+    def markerName = buildMarker
+    runDir.mkdirs()
+    def target = new File(runDir, 'server.jar')
+    if (target.canonicalPath != jar.canonicalPath) {
+        target.bytes = jar.bytes
+    }
+    new File(runDir, '.minecraft-version').text = minecraftVersion
+    new File(runDir, markerName).text = stamp
+}
+def staged = { File runDir, String stamp ->
+    def marker = new File(runDir, buildMarker)
+    new File(runDir, 'server.jar').isFile() && marker.isFile() && marker.text == stamp
+}
+
+// Paper and Folia: one pinned build each from PaperMC's download API.
+def stagePaperMc = { String taskName, String project, String environment, int build, String expected ->
+    tasks.register(taskName) {
+        description = "Downloads ${project} ${minecraftVersion} build ${build} for the ${environment} e2e environment"
+        def runDir = file("src/test/e2e/generated/${environment}/run")
+        def stamp = "${project}-${minecraftVersion}-${build}"
+        def version = minecraftVersion
+        outputs.upToDateWhen { staged(runDir, stamp) }
+        doLast {
+            if (!staged(runDir, stamp)) {
+                def api = "https://fill.papermc.io/v3/projects/${project}/versions/${version}/builds/${build}"
+                def url = new groovy.json.JsonSlurper().parse(URI.create(api).toURL()).downloads['server:default'].url
+                runDir.mkdirs()
+                def jar = new File(runDir, 'server.jar')
+                download(url, jar, expected)
+                stageInto(runDir, jar, stamp)
+            }
+            logger.lifecycle("Staged ${project} ${version} build ${build}")
+        }
+    }
+}
+def stagePaperServer = stagePaperMc('stagePaperServer', 'paper', 'local', paperBuild, paperSha256)
+def stageFoliaServer = stagePaperMc('stageFoliaServer', 'folia', 'folia', foliaBuild, foliaSha256)
+
+def spigotToolsDir = file('src/test/e2e/generated/spigot-buildtools')
+def spigotJarGiven = findProperty('spigotJar')?.toString()
+def spigotJarSha256 = findProperty('spigotJarSha256')?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+def stageSpigotServer = tasks.register('stageSpigotServer') {
+    description = 'Builds with BuildTools, or copies (-PspigotJar, checked against -PspigotJarSha256), the Spigot jar for the spigot e2e environment'
+    def runDir = file('src/test/e2e/generated/spigot/run')
+    def toolsDir = spigotToolsDir
+    def version = minecraftVersion
+    def build = spigotBuild
+    def toolsBuild = buildToolsBuild
+    def toolsSha256 = buildToolsSha256
+    def stamp = "spigot-${version}-${build}"
+    def given = spigotJarGiven
+    def givenSha256 = spigotJarSha256
+    def javaBin = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+    outputs.upToDateWhen { given == null && staged(runDir, stamp) }
+    doLast {
+        if (given != null) {
+            File jar = new File(given)
+            if (!jar.isFile()) {
+                throw new GradleException("-PspigotJar: ${jar} is not a file")
+            }
+            def actual = sha256(jar)
+            if (givenSha256 != null && actual != givenSha256) {
+                throw new GradleException("-PspigotJar: ${jar} has SHA-256 ${actual}, but -PspigotJarSha256 "
+                    + "expects ${givenSha256}. Pass the jar you meant, or the hash of this one.")
+            }
+            if (givenSha256 == null) {
+                logger.warn("-PspigotJar: ${jar.name} is used as given, unchecked (SHA-256 ${actual}). Pass "
+                    + "-PspigotJarSha256=<hex> to make sure every run tests the same server.")
+            }
+            // Marked with its own hash, so it is never mistaken for the BuildTools build or for
+            // another given jar.
+            stageInto(runDir, jar, "spigot-${version}-sha256-${actual}")
+            logger.lifecycle("Staged ${jar.name} (SHA-256 ${actual}${givenSha256 != null ? ', as pinned' : ''}) "
+                + "for the spigot e2e environment")
+            return
+        }
+        // BuildTools names its output after the Minecraft version; the build number goes into
+        // the copy kept here, so a different pinned build is never mistaken for this one.
+        File built = new File(toolsDir, "spigot-${version}.jar")
+        File jar = new File(toolsDir, "spigot-${version}-${build}.jar")
+        if (!jar.isFile()) {
+            toolsDir.mkdirs()
+            def tools = new File(toolsDir, "BuildTools-${toolsBuild}.jar")
+            if (!tools.isFile() || sha256(tools) != toolsSha256) {
+                download("https://hub.spigotmc.org/jenkins/job/BuildTools/${toolsBuild}/artifact/target/BuildTools.jar",
+                    tools, toolsSha256)
+            }
+            logger.lifecycle("Building Spigot ${version} (build ${build}) with BuildTools ${toolsBuild} "
+                + "(once; a few minutes)")
+            def log = new File(toolsDir, 'buildtools.log')
+            built.delete()
+            def proc = new ProcessBuilder(javaBin, '-jar', tools.name, '--rev', build, '--compile', 'spigot')
+                .directory(toolsDir).redirectErrorStream(true).redirectOutput(log).start()
+            if (proc.waitFor() != 0 || !built.isFile()) {
+                throw new GradleException("BuildTools failed; see ${log}")
+            }
+            if (!built.renameTo(jar)) {
+                throw new GradleException("Could not move ${built} to ${jar}")
+            }
+        }
+        if (!jar.isFile()) {
+            throw new GradleException("Spigot server jar not found: ${jar}")
+        }
+        stageInto(runDir, jar, stamp)
+        logger.lifecycle("Staged ${jar.name} for the spigot e2e environment")
+    }
+}
+
+// Staged after the clean step (which keeps the markers) and before the provisioner looks.
+[local: stagePaperServer, folia: stageFoliaServer, spigot: stageSpigotServer].each { environment, stage ->
+    def suffix = environment == 'local' ? 'Local' : environment.capitalize()
+    tasks.matching { it.name == "plugwrightProvision${suffix}".toString() }.configureEach {
+        dependsOn stage
+    }
+    stage.configure {
+        mustRunAfter tasks.matching { it.name == "plugwrightClean${suffix}".toString() }
+    }
+}

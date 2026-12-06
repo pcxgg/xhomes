@@ -1,0 +1,39 @@
+name: "XHomes"
+# The build writes the project version into the next line only; ${version} anywhere else in this
+# file (a description, say) stays as written.
+version: '${version}'
+main: sh.pcx.xhomes.bukkit.XHomesPlugin
+api-version: '1.21'
+folia-supported: true
+softdepend: [PlaceholderAPI]
+description: "Set named homes and teleport to them, with a limit per rank"
+authors: [Supatuck]
+website: https://github.com/pcxgg/xhomes
+commands:
+  "xhomes":
+    description: xHomes commands
+    usage: /<command> help
+    aliases: ["xh"]
+permissions:
+  xhomes.admin:
+    description: Every xHomes command
+    default: op
+    children:
+      xhomes.reload: true
+      xhomes.info: true
+      xhomes.notify: true
+      # TEMPLATE-SAMPLE: the sample feature's permission.
+      xhomes.seen: true
+  xhomes.reload:
+    description: /xhomes reload
+    default: op
+  xhomes.info:
+    description: /xhomes info
+    default: op
+  xhomes.notify:
+    description: Told on join when a newer xHomes release is available
+    default: op
+  # TEMPLATE-SAMPLE: the sample feature's permission.
+  xhomes.seen:
+    description: /xhomes seen (when a player was last online)
+    default: true
