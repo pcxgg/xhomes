@@ -1,9 +1,8 @@
-import { expect, sleep, test } from '@plugwright/runner';
-import { PLATFORMS, run, runUntil, setConfig, setPermission } from './support/plugin.js';
+import { expect, test } from '@plugwright/runner';
+import { PLATFORMS, run, setConfig, setPermission } from './support/plugin.js';
 
-// TEMPLATE-SAMPLE: the joins, /xh seen and the welcome-back message are the sample
-// feature. Keep the enable, info, permission and reload checks; replace the rest with specs of
-// your own feature.
+// The plugin starts and answers on each server, and its permissions and reload work. What the
+// homes themselves do is in homes.spec.ts.
 
 // One test per server, so each names the platform it must report. The runner lists the other
 // two as skipped in every run.
@@ -17,16 +16,6 @@ for (const [environment, platform] of Object.entries(PLATFORMS)) {
         });
 }
 
-test('a join is recorded and /xh seen shows it', async ({ player, server }) => {
-    const seen = await runUntil(server, `xh seen ${player.username}`, 'is online now');
-    await expect(seen).toMatch(new RegExp(`${player.username} is online now; joined \\d+ times`));
-});
-
-test('a returning player is welcomed back with their join count', async ({ player }) => {
-    await player.rejoin({ timeout: 20_000 });
-    await expect(player).toHaveReceivedMessage(/Welcome back, .+! This is join number \d+\./, { timeout: 10_000 });
-});
-
 test('players need xhomes.info for /xh info', async ({ player, server }) => {
     player.chat('/xh info');
     await expect(player).toHaveReceivedMessage("You don't have permission to do that.", { timeout: 10_000 });
@@ -37,16 +26,17 @@ test('players need xhomes.info for /xh info', async ({ player, server }) => {
     await expect(player).toHaveReceivedMessage('xHomes v', { since, timeout: 10_000 });
 });
 
-test('reload applies a changed config.yml', async ({ player, server }) => {
-    await setConfig(server, 'seen.welcome-back', 'false');
+test('the console is told that homes need a player', async ({ server }) => {
+    await expect(await run(server, 'xh list')).toContain('Only players can use this.');
+});
+
+test('reload reports a value it cannot use and keeps running', async ({ server }) => {
+    await setConfig(server, 'homes.default-limit', '-5');
     try {
-        const since = player.getMessageBufferIndex();
-        await player.rejoin({ timeout: 20_000 });
-        // The greeting follows the join's database write (milliseconds on SQLite); give it a
-        // moment to (wrongly) arrive.
-        await sleep(2_000);
-        await expect(player).not.toHaveReceivedMessage('Welcome back', { since });
+        const reload = await run(server, 'xh reload');
+        await expect(reload).toContain('xHomes reloaded.');
+        await expect(reload).toContain('homes.default-limit: -5 is outside 0..1000, using 3');
     } finally {
-        await setConfig(server, 'seen.welcome-back', 'true');
+        await setConfig(server, 'homes.default-limit', '3');
     }
 });
