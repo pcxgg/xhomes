@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 /** Which tab completions the Paper listener answers, and with which arguments. */
 class AsyncCompletionTest {
 
-    private static final String NAMESPACE = "XHomes".toLowerCase(java.util.Locale.ROOT);
+    private static final String NAMESPACE = "xHomes".toLowerCase(java.util.Locale.ROOT);
     private static final Set<String> LABELS = Set.of("xhomes", "xh");
 
     @Test

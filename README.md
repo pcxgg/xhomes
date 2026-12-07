@@ -56,7 +56,7 @@ Every jar is attached to each [GitHub release](https://github.com/pcxgg/xhomes/r
 
 | Jar | Goes on | Needed when |
 |-----|---------|-------------|
-| `XHomes-<version>.jar` | Spigot, Paper or Folia server | Always |
+| `xHomes-<version>.jar` | Spigot, Paper or Folia server | Always |
 
 The SpigotMC page carries the server jar only; every other jar is on GitHub.
 
@@ -84,8 +84,8 @@ Requirements:
 
 ## Installation
 
-1. Put `XHomes-<version>.jar` in your server's `plugins` folder.
-2. Start the server once. `plugins/XHomes/config.yml` and `messages.yml` are created.
+1. Put `xHomes-<version>.jar` in your server's `plugins` folder.
+2. Start the server once. `plugins/xHomes/config.yml` and `messages.yml` are created.
 3. Adjust `config.yml` if you like; the defaults work as they are.
 4. Run `/xh reload`.
 
@@ -206,7 +206,7 @@ it or they lost a rank, keeps and can use all of them, and can move or delete th
 
 ## Storage
 
-SQLite (`plugins/XHomes/data.db`) is the default. MySQL and MariaDB are supported too; the MySQL
+SQLite (`plugins/xHomes/data.db`) is the default. MySQL and MariaDB are supported too; the MySQL
 driver comes with Spigot and Paper.
 
 A home is a place in a world of the server it was set on. Give each server its own database or
@@ -259,7 +259,7 @@ cd xhomes
 ./gradlew build
 ```
 
-The server jar is `xhomes-backend/build/libs/XHomes-<version>.jar`.
+The server jar is `xhomes-backend/build/libs/xHomes-<version>.jar`.
 Building needs JDK 25 (the tests run on the Minecraft 26.3 API); the plugin itself is Java 21
 bytecode.
 

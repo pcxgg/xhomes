@@ -71,7 +71,7 @@ jobs:
         with:
           name: xHomes ${{ github.ref_name }}
           files: |
-            xhomes-backend/build/libs/XHomes-${{ steps.version.outputs.version }}.jar
+            xhomes-backend/build/libs/xHomes-${{ steps.version.outputs.version }}.jar
           body_path: .release-notes.md
           fail_on_unmatched_files: true
           make_latest: 'true'

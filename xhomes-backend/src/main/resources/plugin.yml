@@ -1,4 +1,4 @@
-name: "XHomes"
+name: "xHomes"
 # The build writes the project version into the next line only; ${version} anywhere else in this
 # file (a description, say) stays as written.
 version: '${version}'

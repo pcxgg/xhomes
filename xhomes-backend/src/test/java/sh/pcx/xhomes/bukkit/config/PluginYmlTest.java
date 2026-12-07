@@ -45,7 +45,7 @@ class PluginYmlTest {
 
     @Test
     void theMainClassIsThePlugin() throws Exception {
-        assertEquals("XHomes", yaml.getString("name"));
+        assertEquals("xHomes", yaml.getString("name"));
         Class<?> main = Class.forName(yaml.getString("main"));
         assertTrue(JavaPlugin.class.isAssignableFrom(main));
     }

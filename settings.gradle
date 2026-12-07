@@ -10,7 +10,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'XHomes'
+rootProject.name = 'xHomes'
 
 include 'xhomes-common'
 include 'xhomes-backend'

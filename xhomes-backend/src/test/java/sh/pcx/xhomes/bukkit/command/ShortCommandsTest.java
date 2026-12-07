@@ -76,7 +76,7 @@ class ShortCommandsTest extends PluginTestSupport {
         assertEquals(List.of("home", "sethome", "delhome", "homes"), plugin.shortCommands().labels());
         for (String label : List.of("home", "sethome", "delhome", "homes")) {
             assertTrue(command(label) instanceof ShortCommand, label + ": " + command(label));
-            assertTrue(command("XHomes".toLowerCase(Locale.ROOT) + ":" + label) instanceof ShortCommand,
+            assertTrue(command("xHomes".toLowerCase(Locale.ROOT) + ":" + label) instanceof ShortCommand,
                     label + " with the plugin's prefix too");
         }
     }
@@ -191,7 +191,7 @@ class ShortCommandsTest extends PluginTestSupport {
                 "    name: \"homes\"\n    aliases: [\"xh\", \"hl\"]"));
 
         assertTrue(lines.contains("config.yml: short-commands.list.aliases: /xh is already a command of "
-                + "XHomes itself, so that alias is not registered"), lines.toString());
+                + "xHomes itself, so that alias is not registered"), lines.toString());
         assertEquals(List.of("home", "sethome", "delhome", "homes", "hl"), plugin.shortCommands().labels());
         assertTrue(command("xh") instanceof org.bukkit.command.PluginCommand, "the root alias is untouched");
     }
@@ -202,7 +202,7 @@ class ShortCommandsTest extends PluginTestSupport {
 
         for (String label : List.of("home", "sethome", "delhome", "homes")) {
             assertNull(command(label), label);
-            assertNull(command("XHomes".toLowerCase(Locale.ROOT) + ":" + label), label);
+            assertNull(command("xHomes".toLowerCase(Locale.ROOT) + ":" + label), label);
         }
     }
 }
