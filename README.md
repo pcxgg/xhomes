@@ -35,8 +35,10 @@ ranks you name, each handed out as a permission by whatever permissions plugin y
 
 ## Features
 
-- **Named homes** - `/xh set base` where you stand, `/xh home base` to come back
-- **A default home** - `/xh set` and `/xh home` without a name, for players who want just one
+- **Named homes** - `/sethome base` where you stand, `/home base` to come back
+- **A default home** - `/sethome` and `/home` without a name, for players who want just one
+- **The commands players know** - `/home`, `/sethome`, `/delhome` and `/homes`, each one
+  renamable or switched off when another plugin has the name
 - **A limit per rank** - a number of homes for everyone and a higher one for each rank you name
 - **Ranks are permissions** - works with any permissions plugin, with nothing to hook into
 - **Nothing is taken away** - lowering a limit stops new homes and keeps the ones players have
@@ -89,7 +91,10 @@ Requirements:
 
 ## Commands
 
-The command is `/xhomes`, or `/xh` for short.
+The command is `/xhomes`, or `/xh` for short. The home subcommands also have a short command of
+their own for players; each one can be renamed or switched off under `short-commands` in
+`config.yml`, for when another plugin uses the same name (a name that is taken is skipped and
+reported in the console).
 
 | Command | Permission | What it does |
 |---------|------------|--------------|
@@ -98,6 +103,10 @@ The command is `/xhomes`, or `/xh` for short.
 | `/xh set [name]` | `xhomes.set` | Sets a home where you stand, or moves the home of that name here |
 | `/xh delete <name>` | `xhomes.delete` | Deletes a home |
 | `/xh list` | `xhomes.list` | Lists your homes and how many you may have |
+| `/home [name]` | `xhomes.home` | Short for `/xh home` |
+| `/sethome [name]` | `xhomes.set` | Short for `/xh set` |
+| `/delhome <name>` | `xhomes.delete` | Short for `/xh delete` |
+| `/homes` | `xhomes.list` | Short for `/xh list` |
 | `/xh info` | `xhomes.info` | Version, platform and database state |
 | `/xh reload` | `xhomes.reload` | Reloads `config.yml` and the messages |
 
@@ -109,10 +118,10 @@ A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case ar
 | Permission | Default | Grants |
 |------------|---------|--------|
 | `xhomes.admin` | op | Every command below |
-| `xhomes.home` | everyone | `/xh home` |
-| `xhomes.set` | everyone | `/xh set` |
-| `xhomes.delete` | everyone | `/xh delete` |
-| `xhomes.list` | everyone | `/xh list` |
+| `xhomes.home` | everyone | `/xh home` and `/home` |
+| `xhomes.set` | everyone | `/xh set` and `/sethome` |
+| `xhomes.delete` | everyone | `/xh delete` and `/delhome` |
+| `xhomes.list` | everyone | `/xh list` and `/homes` |
 | `xhomes.info` | op | `/xh info` |
 | `xhomes.reload` | op | `/xh reload` |
 | `xhomes.notify` | op | A notice on join when a newer release is out |
@@ -143,12 +152,35 @@ Optional features, each switched in `config.yml`:
 | `update-checker.enabled` | `true` | Logs a newer release on startup and tells players with `xhomes.notify` |
 | `metrics.enabled` | `true` | Anonymous usage statistics on bStats (see [Metrics](#metrics)) |
 | `webhooks.enabled` | `false` | A Discord message when a player sets a new home; set `webhooks.url` |
+| `short-commands.<command>.enabled` | `true` | Registers `/home`, `/sethome`, `/delhome` or `/homes` (under `home`, `set`, `delete`, `list`); `name` and `aliases` rename it |
 | `debug` | `false` | Extra detail in the console |
+
+To give `/home` another name, for example when Essentials should keep its own:
+
+```yaml
+short-commands:
+  home:
+    enabled: true
+    name: "h"
+    aliases: ["gohome"]
+```
 
 Every message is in `messages.yml`, in [MiniMessage](https://docs.advntr.dev/minimessage/format)
 format. A value xHomes cannot use is replaced by its default and reported in the console
 and by `/xh reload`; a `config.yml` that cannot be read at all is replaced by the last one
 that worked (`config.last-good.yml`).
+
+### Languages
+
+Set `language` in `config.yml` to one of these codes. A message missing from a translation is
+shown in English.
+
+| Code | Language | File |
+|------|----------|------|
+| `en` | English | `messages.yml` |
+
+To translate xHomes yourself, copy `messages.yml` to `messages_<code>.yml` and edit the
+text; [open an issue](https://github.com/pcxgg/xhomes/issues) if you would like it bundled.
 
 ## Home limits
 
@@ -178,8 +210,10 @@ SQLite (`plugins/XHomes/data.db`) is the default. MySQL and MariaDB are supporte
 driver comes with Spigot and Paper.
 
 A home is a place in a world of the server it was set on. Give each server its own database or
-its own `storage.table-prefix`, unless the servers really do share their worlds. A home whose
-world is not loaded stays stored, and its owner is told why it cannot be used.
+its own `storage.table-prefix`, unless the servers really do share their worlds; servers that
+do share one database hold each player to one limit between them, also when two add a home at the
+same moment. A home whose world is not loaded stays stored, and its owner is told why it cannot be
+used.
 
 Tables (with the default prefix `xhomes_`): `schema_version` and `homes`. The schema is
 versioned and migrated on startup. Changes are kept in memory and written in the background, so a

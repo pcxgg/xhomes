@@ -24,6 +24,11 @@ Tick it off for every release, and note anything you skipped in the release note
       still there after a restart. With two servers on one database and one table prefix, a home
       set on one counts towards the limit on the other at once and is listed there within the
       refresh interval.
+- [ ] **Short commands next to another homes plugin.** With Essentials (or another plugin that
+      has `/home`, `/sethome`, `/delhome` or `/homes`) installed, the console names each taken
+      short command once at startup and that plugin keeps it; renaming the short command under
+      `short-commands` and running `/xh reload` makes the new name work without a restart, and a
+      player's client completes it.
 - [ ] **A real permissions plugin.** With LuckPerms (or the one the server uses), a group given
       `xhomes.limit.<rank>` gets that rank's limit, the rank permissions are offered by name, and
       an operator without them stays at the default limit.
@@ -36,8 +41,8 @@ Tick it off for every release, and note anything you skipped in the release note
       event that is switched on, with no mentions, and nothing arrives when it is off.
 - [ ] **The update checker.** With `versions.json` on `main` naming a newer version, the console
       and an admin with `xhomes.notify` are told; with `update-checker.enabled: false`, nobody is.
-- [ ] **bStats.** `BSTATS_ID` is set to the plugin's id on bstats.org (0 keeps metrics off), and
-      the server shows up there within an hour of starting.
+- [ ] **bStats.** The server shows up on https://bstats.org/plugin/bukkit/xHomes/35937 within
+      an hour of starting (`BSTATS_ID` is 35937).
 - [ ] **GitHub.** On the first push the CI workflow and the bootstrap-forks action go green. On
       the first tag the release workflow checks the tag against the version, takes the notes from
       `CHANGELOG.md` and attaches every jar.

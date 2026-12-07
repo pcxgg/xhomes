@@ -13,8 +13,9 @@ You decide how many homes each rank may have: a number for everyone, higher numb
 
 [SIZE=5][B]Features[/B][/SIZE]
 [LIST]
-[*][B]Named homes[/B] - /xh set base where you stand, /xh home base to come back
-[*][B]A default home[/B] - /xh set and /xh home without a name, for players who want just one
+[*][B]Named homes[/B] - /sethome base where you stand, /home base to come back
+[*][B]A default home[/B] - /sethome and /home without a name, for players who want just one
+[*][B]The commands players know[/B] - /home, /sethome, /delhome and /homes, each one renamable or switched off when another plugin has the name
 [*][B]A limit per rank[/B] - a number of homes for everyone and a higher one for each rank you name
 [*][B]Ranks are permissions[/B] - works with any permissions plugin, with nothing to hook into
 [*][B]Nothing is taken away[/B] - lowering a limit stops new homes and keeps the ones players have
@@ -55,17 +56,22 @@ Tested by hand and by an automated end-to-end suite that boots real Paper, Folia
 /xh set [name]        Set a home where you stand, or move one here
 /xh delete <name>     Delete a home
 /xh list              Your homes and how many you may have
+/home [name]          Short for /xh home
+/sethome [name]       Short for /xh set
+/delhome <name>       Short for /xh delete
+/homes                Short for /xh list
 /xh info              Version, platform and database state
 /xh reload            Reload config.yml and the messages
 [/CODE]
+Rename or switch off the short commands under short-commands in config.yml; a name another plugin already has is left to it and reported in the console.
 
 [SIZE=5][B]Permissions[/B][/SIZE]
 [CODE]
 xhomes.admin          Every command (op)
-xhomes.home           /xh home (everyone)
-xhomes.set            /xh set (everyone)
-xhomes.delete         /xh delete (everyone)
-xhomes.list           /xh list (everyone)
+xhomes.home           /xh home and /home (everyone)
+xhomes.set            /xh set and /sethome (everyone)
+xhomes.delete         /xh delete and /delhome (everyone)
+xhomes.list           /xh list and /homes (everyone)
 xhomes.info           /xh info (op)
 xhomes.reload         /xh reload (op)
 xhomes.notify         Told on join when a newer release is out (op)
@@ -76,6 +82,10 @@ xhomes.bypass         No limit on homes (nobody until granted, operators include
 [SIZE=5][B]Configuration[/B][/SIZE]
 [CODE]
 language: "en"
+short-commands:
+  home:
+    enabled: true
+    name: "home"         # /home; likewise set (/sethome), delete (/delhome), list (/homes)
 homes:
   default-name: "home"   # the home /xh set and /xh home mean without a name
   default-limit: 3       # homes for a player without a rank
@@ -91,6 +101,7 @@ metrics:
 webhooks:
   enabled: false
 [/CODE]
+Languages: English (en). Set language in config.yml; a message missing from a translation is shown in English.
 Every message is in messages.yml. The full reference is in the [URL='https://github.com/pcxgg/xhomes#configuration']README[/URL].
 
 [SIZE=5][B]Links[/B][/SIZE]
