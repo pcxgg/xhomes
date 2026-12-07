@@ -37,6 +37,11 @@ import sh.pcx.xhomes.common.service.DataService;
  * message, a permission in plugin.yml (and under {@code xhomes.admin}), and completions in
  * {@link #complete}. The help only lists what the sender may use.
  *
+ * <p>A subcommand can also be offered as a short player command ({@code /<name> args}, see
+ * {@link ShortCommands}); that command comes back here through {@link #runShort} and
+ * {@link #completeShort}, so it has the same handler, permission and completion. xHomes offers
+ * {@code /home}, {@code /sethome}, {@code /delhome} and {@code /homes}.
+ *
  * <p>The home subcommands act on the sender's own homes, so they need a player. They read the
  * cache and never wait for the database; what the database makes of a new home (it has the last
  * word on the limit) comes back to the player's thread through {@link #whenDone}.
@@ -50,8 +55,12 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
 
     @FunctionalInterface
     private interface Handler {
-        /** @param args the arguments after the subcommand */
-        void run(CommandSender sender, String label, String[] args);
+        /**
+         * @param typed what the sender typed before the arguments, without the slash: the label
+         *              and the subcommand ({@code xh home}), or a short command's label
+         * @param args  the arguments after the subcommand
+         */
+        void run(CommandSender sender, String typed, String[] args);
     }
 
     /**
@@ -66,8 +75,9 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
             return name.equals(word) || aliases.contains(word);
         }
 
-        String usage(String label) {
-            return "/" + label + " " + name + (syntax.isEmpty() ? "" : " " + syntax);
+        /** @param typed as for {@link Handler#run} */
+        String usage(String typed) {
+            return "/" + typed + (syntax.isEmpty() ? "" : " " + syntax);
         }
     }
 
@@ -103,13 +113,56 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
             send(sender, "no-permission");
             return true;
         }
-        sub.handler().run(sender, label, Arrays.copyOfRange(args, 1, args.length));
+        sub.handler().run(sender, label + " " + sub.name(), Arrays.copyOfRange(args, 1, args.length));
         return true;
     }
 
-    /** Whether the sender may use (and sees) the subcommand. */
+    /**
+     * Runs {@code subcommand} for a short command typed as {@code /<label> args}: the same
+     * permission check and handler as {@code /xh <subcommand> args}. On the sender's thread.
+     */
+    void runShort(CommandSender sender, String label, String subcommand, String[] args) {
+        Subcommand sub = find(subcommand);
+        if (sub == null || !allowed(sub, sender)) {
+            send(sender, "no-permission");
+            return;
+        }
+        sub.handler().run(sender, label, args);
+    }
+
+    /** Completion for a short command: that of {@code /xh <subcommand> args}. Any thread. */
+    List<String> completeShort(CommandSender sender, String subcommand, String[] args) {
+        String[] full = new String[args.length + 1];
+        full[0] = subcommand;
+        System.arraycopy(args, 0, full, 1, args.length);
+        return complete(sender, full);
+    }
+
+    /**
+     * A short command named {@code name} for {@code subcommand}, or empty when there is no such
+     * subcommand or its feature is switched off. Its help text and usage are the subcommand's.
+     */
+    Optional<ShortCommand> shortCommand(String subcommand, String name, List<String> aliases) {
+        Subcommand sub = find(subcommand);
+        if (sub == null || !featureOn(sub)) {
+            return Optional.empty();
+        }
+        String description = plugin.text().plain(plugin.messages().get("help-" + sub.name()), Map.of());
+        return Optional.of(new ShortCommand(plugin, this, sub.name(), name, aliases, description, sub.usage(name),
+                sub.permission()));
+    }
+
+    /**
+     * Whether the sender may use (and sees) the subcommand. A subcommand of a feature that is
+     * switched off counts as missing.
+     */
     private boolean allowed(Subcommand sub, CommandSender sender) {
-        return sender.hasPermission(sub.permission());
+        return featureOn(sub) && sender.hasPermission(sub.permission());
+    }
+
+    /** False for a subcommand whose feature is switched off in config.yml; homes cannot be. */
+    private boolean featureOn(Subcommand sub) {
+        return true;
     }
 
     private Subcommand find(String word) {
@@ -126,19 +179,19 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         send(sender, "help-header", "version", plugin.getDescription().getVersion());
         for (Subcommand sub : subcommands) {
             if (allowed(sub, sender)) {
-                send(sender, "help-entry", "usage", sub.usage(label), "description",
+                send(sender, "help-entry", "usage", sub.usage(label + " " + sub.name()), "description",
                         plugin.text().plain(plugin.messages().get("help-" + sub.name()), Map.of()));
             }
         }
     }
 
-    private void usage(CommandSender sender, String label, String subcommand) {
-        send(sender, "usage", "usage", find(subcommand).usage(label));
+    private void usage(CommandSender sender, String typed, String subcommand) {
+        send(sender, "usage", "usage", find(subcommand).usage(typed));
     }
 
     // ------------------------------------------------------------------ subcommands
 
-    private void reload(CommandSender sender, String label, String[] args) {
+    private void reload(CommandSender sender, String typed, String[] args) {
         XHomesPlugin.ReloadResult result = plugin.reload();
         if (result.error() != null) {
             send(sender, "reload-failed", "error", result.error());
@@ -153,7 +206,7 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         }
     }
 
-    private void info(CommandSender sender, String label, String[] args) {
+    private void info(CommandSender sender, String typed, String[] args) {
         DataService.Status status = plugin.data().status();
         send(sender, "info-header", "version", plugin.getDescription().getVersion(),
                 "platform", plugin.platform().type().displayName());
@@ -198,9 +251,9 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
      * The home name in {@code args}, or the default name when none was typed; null (and the
      * sender is told) when there are too many arguments or the name is not usable.
      */
-    private String homeName(CommandSender sender, String label, String subcommand, String[] args) {
+    private String homeName(CommandSender sender, String typed, String subcommand, String[] args) {
         if (args.length > 1) {
-            usage(sender, label, subcommand);
+            usage(sender, typed, subcommand);
             return null;
         }
         if (args.length == 0) {
@@ -219,9 +272,24 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
                 ? plugin.text().plain(plugin.messages().get("home-limit-unlimited"), Map.of()) : String.valueOf(limit);
     }
 
-    private void set(CommandSender sender, String label, String[] args) {
+    /**
+     * How the sender sets a home, for a message: {@code /xh set} after a {@code /xh}
+     * subcommand (with the label they typed), the {@code /sethome} short command after a short
+     * command, or {@code /xh set} when that short command is not registered.
+     */
+    private String setCommand(String typed) {
+        int space = typed.indexOf(' ');
+        if (space > 0) {
+            return "/" + typed.substring(0, space) + " set";
+        }
+        ShortCommands shortCommands = plugin.shortCommands();
+        return (shortCommands == null ? Optional.<String>empty() : shortCommands.nameFor("set"))
+                .map(name -> "/" + name).orElse("/xh set");
+    }
+
+    private void set(CommandSender sender, String typed, String[] args) {
         Player player = homeOwner(sender);
-        String name = player == null ? null : homeName(sender, label, "set", args);
+        String name = player == null ? null : homeName(sender, typed, "set", args);
         if (name == null) {
             return;
         }
@@ -248,16 +316,16 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         });
     }
 
-    private void home(CommandSender sender, String label, String[] args) {
+    private void home(CommandSender sender, String typed, String[] args) {
         Player player = homeOwner(sender);
-        String name = player == null ? null : homeName(sender, label, "home", args);
+        String name = player == null ? null : homeName(sender, typed, "home", args);
         if (name == null) {
             return;
         }
         Home home = plugin.data().home(player.getUniqueId(), name).orElse(null);
         if (home == null) {
             if (args.length == 0 && plugin.data().homes(player.getUniqueId()).isEmpty()) {
-                send(sender, "home-none", "label", label);
+                send(sender, "home-none", "command", setCommand(typed));
             } else {
                 send(sender, "home-not-found", "home", name);
             }
@@ -282,13 +350,13 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         });
     }
 
-    private void delete(CommandSender sender, String label, String[] args) {
+    private void delete(CommandSender sender, String typed, String[] args) {
         Player player = homeOwner(sender);
         if (player == null) {
             return;
         }
         if (args.length != 1) {
-            usage(sender, label, "delete");
+            usage(sender, typed, "delete");
             return;
         }
         String name = HomeNames.normalise(args[0]).orElse(null);
@@ -299,14 +367,14 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         send(sender, "home-deleted", "home", name);
     }
 
-    private void list(CommandSender sender, String label, String[] args) {
+    private void list(CommandSender sender, String typed, String[] args) {
         Player player = homeOwner(sender);
         if (player == null) {
             return;
         }
         List<Home> homes = plugin.data().homes(player.getUniqueId());
         if (homes.isEmpty()) {
-            send(sender, "home-none", "label", label);
+            send(sender, "home-none", "command", setCommand(typed));
             return;
         }
         send(sender, "home-list", "count", String.valueOf(homes.size()), "limit", limitText(plugin.homeLimit(player)),

@@ -13,6 +13,34 @@ config-version: 1
 # a translation are shown in English.
 language: "en"
 
+# Short commands for players: each one runs a /xh subcommand directly, with the same
+# permission. Switch one off, or give it another name, when another plugin uses the name. A name
+# that is already taken (by another plugin or the server) is skipped and reported in the console.
+#   enabled: register the command at all.
+#   name:    the command, without the slash.
+#   aliases: more names for it, for example ["h"].
+short-commands:
+  # /home [name], for /xh home.
+  home:
+    enabled: true
+    name: "home"
+    aliases: []
+  # /sethome [name], for /xh set.
+  set:
+    enabled: true
+    name: "sethome"
+    aliases: []
+  # /delhome <name>, for /xh delete.
+  delete:
+    enabled: true
+    name: "delhome"
+    aliases: []
+  # /homes, for /xh list.
+  list:
+    enabled: true
+    name: "homes"
+    aliases: []
+
 # Homes: named places a player sets with /xh set <name> and returns to with /xh home <name>.
 homes:
   # The home that /xh set and /xh home mean when the player gives no name.

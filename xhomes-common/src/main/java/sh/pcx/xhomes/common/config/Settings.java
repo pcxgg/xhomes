@@ -14,10 +14,12 @@ import java.util.Set;
  * @param metrics       send anonymous usage statistics to bStats
  * @param webhooks      Discord messages for the plugin's events
  * @param storage       the database
+ * @param shortCommands player commands that each run one subcommand directly
  * @param homes         home limits and the default home name
  */
 public record Settings(String language, boolean debug, boolean updateChecker, boolean metrics,
-                       WebhookSettings webhooks, StorageSettings storage, HomesSettings homes) {
+                       WebhookSettings webhooks, StorageSettings storage, ShortCommandSettings shortCommands,
+                       HomesSettings homes) {
 
     /**
      * The current {@code config-version}. Bump it together with the bundled config.yml when a
@@ -47,6 +49,7 @@ public record Settings(String language, boolean debug, boolean updateChecker, bo
                 reader.bool("metrics.enabled", true),
                 WebhookSettings.read(reader),
                 StorageSettings.read(reader, StorageType.SQLITE, Set.of(StorageType.SQLITE, StorageType.MYSQL), 30),
+                ShortCommandSettings.read(reader),
                 HomesSettings.read(reader));
     }
 }

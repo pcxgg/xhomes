@@ -69,8 +69,8 @@ home-limit-reached: "<red>You have <count> of <limit> homes. Delete one before s
 home-limit-unlimited: "unlimited"
 home-invalid-name: "<red>A home name is up to 32 letters, digits, - or _."
 home-not-found: "<red>You have no home called <white><home></white>."
-# <label>: the command as typed.
-home-none: "<gray>You have no homes yet. Set one with <white>/<label> set <name></white>."
+# <command>: how this player sets a home: /xh set, or /sethome after a short command.
+home-none: "<gray>You have no homes yet. Set one with <white><command> <name></white>."
 # <homes>: the names, separated by commas.
 home-list: "<gold>Your homes <gray>(<count>/<limit>)</gray>: <white><homes>"
 home-deleted: "<green>Home <white><home></white> deleted."

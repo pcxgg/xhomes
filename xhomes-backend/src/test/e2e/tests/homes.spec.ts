@@ -1,6 +1,6 @@
 import { expect, poll, test } from '@plugwright/runner';
 import type { PlayerWrapper, ServerWrapper } from '@plugwright/runner';
-import { command, run, setConfig, setPermission } from './support/plugin.js';
+import { command, run, setConfig, setPermission, suggestions } from './support/plugin.js';
 
 // Homes on a real server: set, teleport, list, delete, the limit and a rank that raises it.
 // Every test gets a bot with a name of its own, so each starts without homes.
@@ -31,6 +31,37 @@ test('a player sets a home, goes away and teleports back to it', async ({ player
 
     await command(player, '/xh home base', 'Welcome to base.');
     await near(player, start.x, start.z, 'the bot to be back at its home');
+});
+
+test('the short commands /sethome and /home set a home and teleport back to it', async ({ player, server }) => {
+    await player.setGameMode('creative');
+    const start = player.bot.entity.position.clone();
+
+    await command(player, '/sethome', 'Home home set. (1/3)');
+    await command(player, '/sethome base', 'Home base set. (2/3)');
+    await moveTo(server, player, Math.floor(start.x) + 40.5, start.y + 20, Math.floor(start.z) + 40.5);
+
+    await command(player, '/home', 'Welcome to home.');
+    await near(player, start.x, start.z, 'the bot to be back at its home');
+    await command(player, '/homes', 'Your homes (2/3): base, home');
+    await command(player, '/delhome base', 'Home base deleted.');
+    await command(player, '/delhome', 'Usage: /delhome <name>');
+
+    const names = await suggestions(player, '/home h');
+    if (!names.includes('home')) {
+        throw new Error(`/home h completed to ${JSON.stringify(names)}, without home`);
+    }
+});
+
+test('reload renames a short command and removes the old name', async ({ player, server }) => {
+    await setConfig(server, 'short-commands.home.name', 'gohome');
+    try {
+        await command(player, '/gohome', 'You have no homes yet. Set one with /sethome <name>.');
+        await command(player, '/home', /Unknown/i);
+    } finally {
+        await setConfig(server, 'short-commands.home.name', 'home');
+    }
+    await command(player, '/home', 'You have no homes yet.');
 });
 
 test('without a name the default home is meant', async ({ player }) => {

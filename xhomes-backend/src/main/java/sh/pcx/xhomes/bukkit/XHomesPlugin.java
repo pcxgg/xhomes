@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import sh.pcx.xhomes.bukkit.command.ShortCommands;
 import sh.pcx.xhomes.bukkit.command.XHomesCommand;
 import sh.pcx.xhomes.bukkit.config.ConfigFiles;
 import sh.pcx.xhomes.bukkit.config.Messages;
@@ -93,6 +95,7 @@ public class XHomesPlugin extends JavaPlugin {
     private DiscordWebhook webhook;
     private UpdateChecker updates;
     private Runnable unregisterExpansion;
+    private ShortCommands shortCommands;
     /** The rank permissions this plugin registered; see {@link #registerLimitPermissions()}. */
     private final Set<String> limitPermissions = new HashSet<>();
     /** False while running on stand-in defaults because config.yml could not be read. */
@@ -155,6 +158,15 @@ public class XHomesPlugin extends JavaPlugin {
         pluginCommand.setExecutor(command);
         pluginCommand.setTabCompleter(command);
         platform.enableAsyncCompletion(this, command, XHomesCommand.LABELS);
+        shortCommands = new ShortCommands(this, command, platform.commands());
+        // One tick later, once the server has started and every other plugin's commands are
+        // registered, so that a short command never takes a name another plugin uses.
+        platform.scheduler().runGlobal(() -> {
+            if (!stopping) {
+                shortCommands.apply(settings.shortCommands())
+                        .forEach(problem -> getLogger().warning("config.yml: " + problem));
+            }
+        });
         updates = new UpdateChecker(log, System.getProperty(UPDATE_URL_PROPERTY, UpdateChecker.MANIFEST_URL),
                 getDescription().getVersion());
         if (settings.updateChecker()) {
@@ -295,6 +307,10 @@ public class XHomesPlugin extends JavaPlugin {
         if (platform != null) {
             platform.scheduler().cancelAll();
         }
+        if (shortCommands != null) {
+            shortCommands.clear();
+            shortCommands = null;
+        }
         if (storageThread != null && !storageThread.stop(STOP_TIMEOUT_MS)) {
             getLogger().warning("The database thread did not finish within " + STOP_TIMEOUT_MS + " ms; "
                     + "the last changes are written now");
@@ -331,9 +347,13 @@ public class XHomesPlugin extends JavaPlugin {
         settings = loaded.settings();
         messages = loaded.messages();
         registerLimitPermissions();
+        List<String> problems = new ArrayList<>(loaded.problems());
+        if (shortCommands != null) {
+            problems.addAll(shortCommands.apply(settings.shortCommands()));
+        }
         loaded.notices().forEach(getLogger()::info);
-        loaded.problems().forEach(problem -> getLogger().warning("config.yml: " + problem));
-        return new ReloadResult(loaded.problems(), loaded.notices(), storageChanged, null);
+        problems.forEach(problem -> getLogger().warning("config.yml: " + problem));
+        return new ReloadResult(List.copyOf(problems), loaded.notices(), storageChanged, null);
     }
 
     private String bundled(String name) throws IOException {
@@ -364,6 +384,11 @@ public class XHomesPlugin extends JavaPlugin {
     /** The update checker and its last result. Any thread. */
     public UpdateChecker updates() {
         return updates;
+    }
+
+    /** The short player commands registered now. Main thread (the global region on Folia). */
+    public ShortCommands shortCommands() {
+        return shortCommands;
     }
 
     /** The values of the plugin's placeholders. Any thread. */
