@@ -4,16 +4,13 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
@@ -58,6 +55,11 @@ import sh.pcx.xhomes.common.storage.StorageException;
  * cache may not hold a home yet that another server sharing the database has just added.
  * {@link #setHome} therefore refuses at once only what the cache already knows is over the
  * limit, and lets the database check the rest ({@link HomeSet#stored()}).
+ *
+ * <h2>Rows, deletes and refreshes</h2>
+ * The cache is a {@link RowCache} of each player's homes. Every saved write answers with all of
+ * its player's homes, which replace the cached ones; a refresh replaces the whole cache and
+ * drops homes deleted on another server.
  */
 public final class DataService {
 
@@ -144,7 +146,7 @@ public final class DataService {
     private final PendingJournal journal;
 
     /** Each player's homes, sorted by name; the lists are immutable. A player without homes has no entry. */
-    private final Map<UUID, List<Home>> homes = new ConcurrentHashMap<>();
+    private final RowCache<Home> homes = new RowCache<>(Home::owner);
     /** Guards {@link #pending} and every cache change that must stay consistent with it. */
     private final Object lock = new Object();
     private final Deque<PendingWrite> pending = new ArrayDeque<>();
@@ -224,8 +226,8 @@ public final class DataService {
         // Nobody waits for a write from the last run; it is announced as late when saved.
         write.stored().complete(Optional.empty());
         switch (write) {
-            case PendingWrite.SetHome set -> homes.put(set.player(), with(homes(set.player()), set.home()));
-            case PendingWrite.DeleteHome delete -> put(delete.player(), without(homes(delete.player()), delete.name()));
+            case PendingWrite.SetHome set -> homes.update(set.player(), list -> with(list, set.home()));
+            case PendingWrite.DeleteHome delete -> homes.update(delete.player(), list -> without(list, delete.name()));
         }
     }
 
@@ -241,8 +243,7 @@ public final class DataService {
 
     /** The cached homes of {@code owner}, sorted by name; empty when they have none. Never blocks. */
     public List<Home> homes(UUID owner) {
-        List<Home> cached = homes.get(owner);
-        return cached == null ? List.of() : cached;
+        return homes.get(owner);
     }
 
     /** The cached home of {@code owner} called {@code name} (lower case). Never blocks. */
@@ -301,7 +302,7 @@ public final class DataService {
             if (after.size() == before.size()) {
                 return false;
             }
-            put(owner, after);
+            homes.put(owner, after);
             enqueue(new PendingWrite.DeleteHome(owner, name, at, stored));
         }
         if (lastError != null) {
@@ -340,15 +341,6 @@ public final class DataService {
     /** {@code list} without the home called {@code name}. */
     private static List<Home> without(List<Home> list, String name) {
         return list.stream().filter(home -> !home.name().equals(name)).toList();
-    }
-
-    /** Caches the homes of {@code owner}; a player without homes has no entry. */
-    private void put(UUID owner, List<Home> list) {
-        if (list.isEmpty()) {
-            homes.remove(owner);
-        } else {
-            homes.put(owner, List.copyOf(list));
-        }
     }
 
     // ------------------------------------------------------------------ storage thread
@@ -493,7 +485,7 @@ public final class DataService {
                 return;
             }
         }
-        put(owner, rows);
+        homes.put(owner, rows);
     }
 
     /** Replaces the cache with the database, except for players with writes still queued. */
@@ -506,25 +498,16 @@ public final class DataService {
             failed("Could not read the database: " + e.getMessage(), e);
             return;
         }
-        Map<UUID, List<Home>> stored = new HashMap<>();
-        for (Home row : rows) {
-            stored.computeIfAbsent(row.owner(), owner -> new ArrayList<>()).add(row);
-        }
-        for (List<Home> list : stored.values()) {
-            list.sort((a, b) -> a.name().compareTo(b.name()));
-        }
+        // Sorted by name first, so each player's list is too.
+        List<Home> sorted = new ArrayList<>(rows);
+        sorted.sort((a, b) -> a.name().compareTo(b.name()));
         synchronized (lock) {
             Set<UUID> queued = new HashSet<>();
             for (PendingWrite write : pending) {
                 queued.add(write.player());
             }
             // Homes deleted on another server go too: a player the database no longer lists has none.
-            homes.keySet().removeIf(owner -> !queued.contains(owner) && !stored.containsKey(owner));
-            for (Map.Entry<UUID, List<Home>> entry : stored.entrySet()) {
-                if (!queued.contains(entry.getKey())) {
-                    put(entry.getKey(), entry.getValue());
-                }
-            }
+            homes.refresh(sorted, queued);
         }
         if (!loaded) {
             loaded = true;
@@ -631,11 +614,7 @@ public final class DataService {
         synchronized (lock) {
             queued = pending.size();
         }
-        int cached = 0;
-        for (List<Home> list : homes.values()) {
-            cached += list.size();
-        }
-        return new Status(connected, loaded, healthy, queued, cached, lastError);
+        return new Status(connected, loaded, healthy, queued, homes.size(), lastError);
     }
 
     // ------------------------------------------------------------------ helpers

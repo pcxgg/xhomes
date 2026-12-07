@@ -359,6 +359,20 @@ class DataServiceTest {
     }
 
     @Test
+    void homesTheDatabaseReturnsInAnyOrderAreCachedSortedByName() {
+        Map<String, Home> unsorted = new LinkedHashMap<>();
+        unsorted.put("mine", home(ALICE, "mine"));
+        unsorted.put("base", home(ALICE, "base"));
+        unsorted.put("farm", home(ALICE, "farm"));
+        storage.rows.put(ALICE, unsorted);
+        service.start();
+        runStorageThread();
+
+        assertEquals(List.of("base", "farm", "mine"), names(service.homes(ALICE)));
+        assertEquals(3, service.status().cached());
+    }
+
+    @Test
     void writesQueuedAtShutdownAreWrittenByClose() {
         service.start();
         runStorageThread();
