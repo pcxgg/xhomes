@@ -1,26 +1,9 @@
-import { expect, poll, sleep, test } from '@plugwright/runner';
+import { expect, poll, test } from '@plugwright/runner';
 import type { PlayerWrapper, ServerWrapper } from '@plugwright/runner';
-import { run, setConfig, setPermission } from './support/plugin.js';
+import { command, run, setConfig, setPermission } from './support/plugin.js';
 
 // Homes on a real server: set, teleport, list, delete, the limit and a rank that raises it.
 // Every test gets a bot with a name of its own, so each starts without homes.
-
-/** Pause between a bot's commands. The server kicks a player who sends about ten in a burst
- *  ("Kicked for spamming"); half a second apart, a test can send twenty. */
-const COMMAND_SPACING_MS = 500;
-const lastCommandAt = new Map<string, number>();
-
-/** Sends a command as the player and waits for a reply containing `expected`. */
-async function command(player: PlayerWrapper, line: string, expected: string | RegExp): Promise<void> {
-    const wait = (lastCommandAt.get(player.username) ?? 0) + COMMAND_SPACING_MS - Date.now();
-    if (wait > 0) {
-        await sleep(wait);
-    }
-    lastCommandAt.set(player.username, Date.now());
-    const since = player.getMessageBufferIndex();
-    player.chat(line);
-    await expect(player).toHaveReceivedMessage(expected, { since, timeout: 10_000 });
-}
 
 /** Moves the bot with the server's own teleport and waits until the bot has followed. */
 async function moveTo(server: ServerWrapper, player: PlayerWrapper, x: number, y: number, z: number): Promise<void> {

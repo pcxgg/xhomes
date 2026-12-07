@@ -1,5 +1,5 @@
 import { expect, test } from '@plugwright/runner';
-import { PLATFORMS, run, setConfig, setPermission } from './support/plugin.js';
+import { PLATFORMS, command, run, setConfig, setPermission } from './support/plugin.js';
 
 // The plugin starts and answers on each server, and its permissions and reload work. What the
 // homes themselves do is in homes.spec.ts.
@@ -17,13 +17,10 @@ for (const [environment, platform] of Object.entries(PLATFORMS)) {
 }
 
 test('players need xhomes.info for /xh info', async ({ player, server }) => {
-    player.chat('/xh info');
-    await expect(player).toHaveReceivedMessage("You don't have permission to do that.", { timeout: 10_000 });
+    await command(player, '/xh info', "You don't have permission to do that.");
 
     await setPermission(server, player, 'xhomes.info', true);
-    const since = player.getMessageBufferIndex();
-    player.chat('/xh info');
-    await expect(player).toHaveReceivedMessage('xHomes v', { since, timeout: 10_000 });
+    await command(player, '/xh info', 'xHomes v');
 });
 
 test('the console is told that homes need a player', async ({ server }) => {
