@@ -22,6 +22,14 @@ updates:
       # hand together with the MockBukkit fork, which mocks that exact version.
       - dependency-name: "io.papermc.paper:paper-api"
       - dependency-name: "org.spigotmc:spigot-api"
+      # The Adventure that is shaded for Spigot stays on 4.x: it is compiled into classes that
+      # must load on every supported server, and 5.x is a different API generation. Paper and
+      # Folia use the server's own Adventure, so nothing is gained by moving it.
+      - dependency-name: "net.kyori:adventure-platform-bukkit"
+      - dependency-name: "net.kyori:adventure-text-minimessage"
+      - dependency-name: "net.kyori:adventure-text-serializer-plain"
+      - dependency-name: "net.kyori:adventure-*"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         update-types:
