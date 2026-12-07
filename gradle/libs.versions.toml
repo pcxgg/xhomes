@@ -28,10 +28,10 @@ hikari = "7.1.0"
 bstats = "3.2.1"
 # Bundled by Spigot and Paper; test-only for the backend.
 mysql = "9.7.0"
-sqlite = "3.53.2.0"
-slf4j = "2.0.17"
-junit = "6.1.0"
-shadow = "9.4.2"
+sqlite = "3.54.1.0"
+slf4j = "2.0.20"
+junit = "6.1.3"
+shadow = "9.6.1"
 # pcxgg fork of plugwright (e2e bots on Minecraft 26.3); mavenLocal only (see settings.gradle).
 plugwright = "3.1.0-pcx.1"
 
