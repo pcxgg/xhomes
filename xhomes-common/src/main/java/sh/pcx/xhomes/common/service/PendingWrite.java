@@ -16,6 +16,19 @@ import sh.pcx.xhomes.common.storage.StorageException;
  * are replayed in order and each one is idempotent, so a retry after an ambiguous failure is
  * safe. There is one record per kind of write.
  *
+ * <h2>Time-stamped, so a replay never undoes a newer change</h2>
+ * A write carries the time it was made on the storage clock ({@link DataService#now()}), and its
+ * SQL only acts on rows that are older ({@code WHERE ... AND updated_at <= ?}). A write that
+ * waited out an outage in the queue or the journal therefore never overwrites, or deletes, a
+ * home that another server changed after it, and a retry of a write that did go through changes
+ * nothing.
+ *
+ * <h2>The answer is every home of the player</h2>
+ * {@link #apply} returns the player's homes as the database holds them after the write, not just
+ * the one it touched; {@link RowCache#put} makes them the cached ones. That one rule covers a
+ * delete (the home is simply absent; no homes left removes the player) and a home the database
+ * refused for the limit: in every case the cache ends up as the database decided.
+ *
  * <p>Each write can be put in the {@link PendingJournal} and read back after a restart: it has a
  * {@link #kind()} of its own, writes its fields in {@link #writeTo} and reads them in the same
  * order in {@link #read}. Only the data goes to disk; whoever waited for the outcome (a future) is
