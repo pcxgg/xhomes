@@ -17,7 +17,7 @@ spigot = "1.21.1-R0.1-20241022.152140-54"
 # Adventure for Spigot, which ships none: shaded and relocated into the backend jar and only
 # loaded on Spigot. MiniMessage is pinned to the adventure-api version the platform was built on.
 adventure-platform = "4.4.1"
-adventure-spigot = "4.21.0"
+adventure-spigot = "5.2.0"
 # Paper API for the TEST classpath: the newest server, which is what MockBukkit 26.3 mocks.
 paper-test = "26.3.build.181-stable"
 # pcxgg fork of MockBukkit for Minecraft 26.3; mavenLocal only (see bootstrap-forks).
