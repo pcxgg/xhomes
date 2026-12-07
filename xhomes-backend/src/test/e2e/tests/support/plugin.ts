@@ -33,7 +33,7 @@ export async function setPermission(server: ServerWrapper, player: PlayerWrapper
     }
 }
 
-/** Sets a value in XHomes's config.yml through the helper plugin, then reloads. */
+/** Sets a value in xHomes's config (plugins/XHomes/config.yml) through the helper plugin, then reloads. */
 export async function setConfig(server: ServerWrapper, path: string, value: string): Promise<void> {
     const reply = await run(server, `xhomese2e config ${path} ${value}`);
     if (!reply.includes(`e2e-config ${path}=${value}`)) {

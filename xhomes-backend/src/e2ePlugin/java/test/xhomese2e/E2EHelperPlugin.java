@@ -19,7 +19,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  *
  * <pre>
  *   /xhomese2e perm &lt;player&gt; &lt;permission&gt; &lt;true|false&gt;
- *   /xhomese2e config &lt;path&gt; &lt;value&gt;   sets a value in XHomes's config.yml (true, false,
+ *   /xhomese2e config &lt;path&gt; &lt;value&gt;   sets a value in plugins/XHomes/config.yml (true, false,
  *                                    a number or text); run /xh reload afterwards
  * </pre>
  *

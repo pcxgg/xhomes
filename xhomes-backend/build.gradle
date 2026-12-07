@@ -51,7 +51,7 @@ sourceSets {
     // 1.21.1 spigot-api and the (unrelocated) Adventure 4 it shades, without MockBukkit, whose
     // Paper 26.3 API brings Adventure 5. Run by the spigotTest task, part of `check`.
     spigotTest
-    // E2E-only helper plugin (never shipped), staged next to XHomes on the e2e servers.
+    // E2E-only helper plugin (never shipped), staged next to xHomes on the e2e servers.
     e2ePlugin
 }
 
