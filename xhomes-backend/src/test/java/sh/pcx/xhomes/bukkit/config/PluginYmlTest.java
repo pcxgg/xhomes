@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -26,7 +27,8 @@ import sh.pcx.xhomes.bukkit.command.XHomesCommand;
 /** The bundled plugin.yml: what the server reads before any of the plugin's code runs. */
 class PluginYmlTest {
 
-    private static final Pattern PERMISSION = Pattern.compile("\"(xhomes\\.[a-z0-9_.-]+)\"");
+    /** A permission in a string literal; a literal ending in a dot is a prefix for runtime names, not one. */
+    private static final Pattern PERMISSION = Pattern.compile("\"(xhomes\\.[a-z0-9_.-]*[a-z0-9_-])\"");
 
     private static YamlConfiguration yaml;
 
@@ -111,24 +113,110 @@ class PluginYmlTest {
             }
         }
         assertTrue(!used.isEmpty());
-        ConfigurationSection permissions = yaml.getConfigurationSection("permissions");
-        ConfigurationSection admin = yaml.getConfigurationSection("permissions/xhomes.admin/children");
-        assertNotNull(permissions);
-        assertNotNull(admin);
-        for (String permission : used) {
-            assertTrue(permissions.isConfigurationSection(permission), permission + " is not declared in plugin.yml");
-            if (permission.equals("xhomes.bypass")) {
-                continue;
-            }
-            assertTrue(admin.getBoolean(permission), permission + " is not a child of xhomes.admin");
-        }
+        assertEquals(List.of(), permissionProblems(yaml, used));
     }
 
     @Test
-    void theBypassIsGivenToNobodyNotEvenThroughAdmin() {
+    void aPrefixForPermissionsRegisteredAtRuntimeIsNotTakenForAPermission() {
+        assertTrue(PERMISSION.matcher("String P = \"xhomes.reload\";").find());
+        assertTrue(PERMISSION.matcher("String P = \"xhomes.limit.vip\";").find());
+        assertTrue(!PERMISSION.matcher("String PREFIX = \"xhomes.limit.\";").find());
+    }
+
+    @Test
+    void everyDeclaredPermissionHasAnExplicitDefaultAndABypassIsGivenToNobody() {
+        assertEquals(List.of(), permissionProblems(yaml, Set.of()));
+    }
+
+    @Test
+    void aBypassMayStayOutsideAdminButMustDefaultToFalse() throws Exception {
+        YamlConfiguration good = permissions("""
+                  xhomes.admin:
+                    default: op
+                    children:
+                      xhomes.reload: true
+                  xhomes.reload:
+                    default: op
+                  xhomes.bypass:
+                    default: false
+                  xhomes.limit.bypass:
+                    default: false
+                """);
+        assertEquals(List.of(), permissionProblems(good, Set.of("xhomes.reload", "xhomes.bypass", "xhomes.limit.bypass")));
+
+        YamlConfiguration operators = permissions("""
+                  xhomes.admin:
+                    default: op
+                    children:
+                      xhomes.bypass: true
+                  xhomes.bypass:
+                    default: op
+                """);
+        assertEquals(List.of("xhomes.bypass must default to false (operators would get it silently)",
+                        "xhomes.bypass is a bypass and must not be a child of xhomes.admin"),
+                permissionProblems(operators, Set.of("xhomes.bypass")));
+
+        YamlConfiguration undeclared = permissions("""
+                  xhomes.admin:
+                    default: op
+                  xhomes.info:
+                    description: no default here
+                """);
+        assertEquals(List.of("xhomes.info has no explicit default",
+                        "xhomes.reload is not declared in plugin.yml"),
+                permissionProblems(undeclared, Set.of("xhomes.reload")));
+    }
+
+    /**
+     * What is wrong with the permissions in {@code descriptor}, given the permissions the code checks. Every
+     * permission has an explicit default; every checked permission is declared and a child of {@code xhomes.admin},
+     * except a bypass, which operators must not get silently: it defaults to false and stays out of admin.
+     */
+    private static List<String> permissionProblems(YamlConfiguration descriptor, Set<String> used) {
+        List<String> problems = new ArrayList<>();
+        ConfigurationSection permissions = descriptor.getConfigurationSection("permissions");
+        if (permissions == null) {
+            return List.of("plugin.yml has no permissions section");
+        }
+        ConfigurationSection admin = permissions.getConfigurationSection("xhomes.admin/children");
+        for (String permission : permissions.getKeys(false)) {
+            ConfigurationSection declared = permissions.getConfigurationSection(permission);
+            if (declared == null || !declared.contains("default")) {
+                problems.add(permission + " has no explicit default");
+            } else if (isBypass(permission) && !"false".equals(String.valueOf(declared.get("default")))) {
+                problems.add(permission + " must default to false (operators would get it silently)");
+            }
+            if (isBypass(permission) && admin != null && admin.getBoolean(permission)) {
+                problems.add(permission + " is a bypass and must not be a child of xhomes.admin");
+            }
+        }
+        for (String permission : used.stream().sorted().toList()) {
+            if (!permissions.isConfigurationSection(permission)) {
+                problems.add(permission + " is not declared in plugin.yml");
+            } else if (!isBypass(permission) && (admin == null || !admin.getBoolean(permission))) {
+                problems.add(permission + " is not a child of xhomes.admin");
+            }
+        }
+        return problems;
+    }
+
+    @Test
+    void theHomesBypassIsGivenToNobodyNotEvenThroughAdmin() {
         // An operator must not be exempt from the limit without anyone having decided so.
         assertTrue(yaml.isBoolean("permissions/xhomes.bypass/default"));
         assertFalse(yaml.getBoolean("permissions/xhomes.bypass/default"));
         assertFalse(yaml.contains("permissions/xhomes.admin/children/xhomes.bypass"));
+    }
+
+    /** {@code xhomes.bypass}, or a narrower one such as {@code xhomes.limit.bypass}. */
+    private static boolean isBypass(String permission) {
+        return permission.equals("xhomes.bypass") || permission.endsWith(".bypass");
+    }
+
+    private static YamlConfiguration permissions(String body) throws Exception {
+        YamlConfiguration descriptor = new YamlConfiguration();
+        descriptor.options().pathSeparator('/');
+        descriptor.loadFromString("permissions:\n" + body);
+        return descriptor;
     }
 }
