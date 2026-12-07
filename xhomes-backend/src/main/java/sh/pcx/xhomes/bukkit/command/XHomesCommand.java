@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -181,8 +182,8 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
      * told why not and this returns null.
      */
     private Player homeOwner(CommandSender sender) {
-        if (!(sender instanceof Player player)) {
-            send(sender, "players-only");
+        Player player = playerOnly(sender).orElse(null);
+        if (player == null) {
             return null;
         }
         if (!plugin.data().status().loaded()) {
@@ -313,6 +314,18 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * The sender as a player, for a subcommand (or a form of one) that only a player can use;
+     * anyone else is told {@code players-only} and gets empty.
+     */
+    private Optional<Player> playerOnly(CommandSender sender) {
+        if (sender instanceof Player player) {
+            return Optional.of(player);
+        }
+        send(sender, "players-only");
+        return Optional.empty();
+    }
 
     /**
      * Runs {@code then} with the future's value on the sender's thread (immediately when the

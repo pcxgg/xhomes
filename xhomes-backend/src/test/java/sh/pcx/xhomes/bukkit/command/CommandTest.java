@@ -84,7 +84,7 @@ class CommandTest extends PluginTestSupport {
     void theConsoleIsToldThatHomesNeedAPlayer() {
         console("xh set base");
         console("xh list");
-        assertEquals(List.of("Only players can use this.", "Only players can use this."), consoleLines());
+        assertEquals(List.of("Only a player can use this command.", "Only a player can use this command."), consoleLines());
     }
 
     @Test

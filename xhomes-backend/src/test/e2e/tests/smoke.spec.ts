@@ -24,7 +24,7 @@ test('players need xhomes.info for /xh info', async ({ player, server }) => {
 });
 
 test('the console is told that homes need a player', async ({ server }) => {
-    await expect(await run(server, 'xh list')).toContain('Only players can use this.');
+    await expect(await run(server, 'xh list')).toContain('Only a player can use this command.');
 });
 
 test('reload reports a value it cannot use and keeps running', async ({ server }) => {
