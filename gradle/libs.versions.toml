@@ -27,7 +27,7 @@ placeholderapi = "2.12.2"
 hikari = "7.1.0"
 bstats = "3.2.1"
 # Bundled by Spigot and Paper; test-only for the backend.
-mysql = "9.7.0"
+mysql = "26.10.0"
 sqlite = "3.53.2.0"
 slf4j = "2.0.17"
 junit = "6.1.0"
