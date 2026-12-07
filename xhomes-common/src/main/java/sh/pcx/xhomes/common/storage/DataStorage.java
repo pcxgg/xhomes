@@ -33,7 +33,8 @@ public interface DataStorage extends AutoCloseable {
      * Sets a home: moves the owner's home of that name to the new place, or creates it when the
      * owner has fewer than {@code limit} homes ({@code HomeLimits.UNLIMITED} for no limit). The
      * limit is checked here, against the rows, because only the database knows how many homes
-     * a player has when another server sharing it has just added one.
+     * a player has when another server sharing it has just added one. The count and the insert
+     * are one atomic step even when two servers set a home for the same player at once.
      *
      * <p>A home that was set later than {@code home.updatedAt()} is left as it is, so a write
      * replayed after an outage never undoes a newer one; that also makes a retry harmless.

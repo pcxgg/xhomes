@@ -14,6 +14,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -159,6 +164,52 @@ abstract class StorageContractTest {
         assertEquals(List.of("a", "b"), names(storage.setHome(home(ALICE, "c", 1, 3000), 1)));
         assertEquals(List.of("a", "b"), names(storage.setHome(home(ALICE, "c", 1, 3000), 0)));
         assertEquals(List.of("a", "b", "c"), names(storage.setHome(home(ALICE, "c", 1, 3000), HomeLimits.UNLIMITED)));
+    }
+
+    /**
+     * Two servers on one database (two storage handles, each with its own storage thread) setting
+     * a new home for the same player at the same moment: the limit holds, both writes answer,
+     * and each answer is what the database then holds. Rounds alternate between a player without
+     * homes (limit 1) and one with a home already (limit 2), because a database may lock the two
+     * cases differently; the new names sort on either side of the existing one ("a" before "m",
+     * "z" after), which on MySQL puts the two inserts in different index gaps.
+     */
+    @Test
+    void twoServersSettingHomesAtOnceNeverTakeAPlayerPastTheLimit() throws Exception {
+        SqlDataStorage first = writer();
+        SqlDataStorage second = writer();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 40; round++) {
+                UUID owner = new UUID(0x5eed, round);
+                int limit = round % 2 == 0 ? 1 : 2;
+                if (limit == 2) {
+                    first.setHome(home(owner, "m", 0, 500), limit);
+                }
+                long at = 1000 + round;
+                CyclicBarrier together = new CyclicBarrier(2);
+                Future<List<Home>> fromFirst = threads.submit(() -> {
+                    together.await(5, TimeUnit.SECONDS);
+                    return first.setHome(home(owner, "a", 1, at), limit);
+                });
+                Future<List<Home>> fromSecond = threads.submit(() -> {
+                    together.await(5, TimeUnit.SECONDS);
+                    return second.setHome(home(owner, "z", 2, at), limit);
+                });
+                List<Home> answerA = fromFirst.get(30, TimeUnit.SECONDS);
+                List<Home> answerB = fromSecond.get(30, TimeUnit.SECONDS);
+
+                List<String> stored = names(first.loadHomes(owner));
+                assertEquals(limit, stored.size(), "round " + round + ": " + stored);
+                assertTrue(stored.contains("a") != stored.contains("z"), "round " + round + ": " + stored);
+                assertTrue(answerA.size() <= limit && answerB.size() <= limit,
+                        "round " + round + ": " + names(answerA) + " " + names(answerB));
+                assertEquals(stored.contains("a"), names(answerA).contains("a"), "round " + round);
+                assertEquals(stored.contains("z"), names(answerB).contains("z"), "round " + round);
+            }
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     @Test

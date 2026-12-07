@@ -139,10 +139,49 @@ public final class SqlDataStorage implements DataStorage {
         }
     }
 
+    /** How often a home is tried again after MySQL broke a deadlock by rolling it back. */
+    private static final int DEADLOCK_ATTEMPTS = 5;
+
+    /**
+     * Moves the owner's home of that name, or creates it below the limit, in one transaction.
+     *
+     * <h2>The limit with several servers on one database</h2>
+     * The count and the insert must not interleave with another server doing the same for the
+     * same player, or both see one home below the limit and both insert. On SQLite the first
+     * statement of the transaction is a write, so the transaction holds the database's single
+     * write lock before it counts; another connection waits ({@code busy_timeout}) and counts
+     * afterwards. On MySQL and MariaDB the count is a locking read ({@code FOR UPDATE}, at
+     * {@code REPEATABLE READ} whatever the connection's default), which locks the player's homes
+     * and the index gaps around them, so a second server's count waits for the first one's
+     * commit. Two servers adding a first home for a player can deadlock on those gaps instead;
+     * MySQL then rolls one back, and that one is tried again from the start.
+     */
     @Override
     public List<Home> setHome(Home home, int limit) throws StorageException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return trySetHome(home, limit);
+            } catch (SQLException e) {
+                if (attempt < DEADLOCK_ATTEMPTS && isDeadlock(e)) {
+                    continue;
+                }
+                throw failure("save the home " + home.name() + " of " + home.owner(), e);
+            }
+        }
+    }
+
+    /** MySQL's "Deadlock found when trying to get lock; try restarting transaction". */
+    private static boolean isDeadlock(SQLException e) {
+        return e.getErrorCode() == 1213 || "40001".equals(e.getSQLState());
+    }
+
+    private List<Home> trySetHome(Home home, int limit) throws SQLException {
         String id = home.owner().toString();
         try (Connection connection = connection()) {
+            if (dialect == SqlDialect.MYSQL) {
+                // FOR UPDATE locks the gaps only from REPEATABLE READ up; see setHome.
+                connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            }
             connection.setAutoCommit(false);
             try {
                 int updated;
@@ -164,7 +203,7 @@ public final class SqlDataStorage implements DataStorage {
                 // No row was updated: the home is new, or it was set later than this write (which
                 // then loses). Only a new home is inserted, and only below the limit.
                 if (updated == 0) {
-                    List<Home> existing = selectHomes(connection, id);
+                    List<Home> existing = selectHomes(connection, id, dialect == SqlDialect.MYSQL);
                     boolean present = existing.stream().anyMatch(other -> other.name().equals(home.name()));
                     if (!present && HomeLimits.allowsAnother(limit, existing.size())) {
                         try (PreparedStatement insert = connection.prepareStatement(
@@ -190,8 +229,6 @@ public final class SqlDataStorage implements DataStorage {
                 connection.rollback();
                 throw e;
             }
-        } catch (SQLException e) {
-            throw failure("save the home " + home.name() + " of " + id, e);
         }
     }
 
@@ -221,9 +258,15 @@ public final class SqlDataStorage implements DataStorage {
     }
 
     private List<Home> selectHomes(Connection connection, String id) throws SQLException {
+        return selectHomes(connection, id, false);
+    }
+
+    /** @param lock lock the rows read until the transaction ends (MySQL's {@code FOR UPDATE}) */
+    private List<Home> selectHomes(Connection connection, String id, boolean lock) throws SQLException {
         List<Home> out = new ArrayList<>();
         try (PreparedStatement select = connection.prepareStatement(
-                "SELECT " + COLUMNS + " FROM " + homes + " WHERE uuid = ? ORDER BY name")) {
+                "SELECT " + COLUMNS + " FROM " + homes + " WHERE uuid = ? ORDER BY name"
+                        + (lock ? " FOR UPDATE" : ""))) {
             select.setString(1, id);
             try (ResultSet rows = select.executeQuery()) {
                 while (rows.next()) {
