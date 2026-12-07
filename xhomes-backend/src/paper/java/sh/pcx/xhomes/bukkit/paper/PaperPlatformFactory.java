@@ -5,6 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import sh.pcx.xhomes.bukkit.platform.AsyncCompleter;
+import sh.pcx.xhomes.bukkit.platform.CommandRegistry;
 import sh.pcx.xhomes.bukkit.platform.Platform;
 import sh.pcx.xhomes.bukkit.platform.PlatformFactory;
 import sh.pcx.xhomes.bukkit.platform.PlatformType;
@@ -18,6 +19,7 @@ public final class PaperPlatformFactory implements PlatformFactory {
     public Platform create(Plugin plugin, PlatformType type) {
         PaperScheduler scheduler = new PaperScheduler(plugin);
         PaperText text = new PaperText();
+        PaperCommandRegistry commands = new PaperCommandRegistry(plugin, scheduler);
         return new Platform() {
             @Override
             public PlatformType type() {
@@ -32,6 +34,11 @@ public final class PaperPlatformFactory implements PlatformFactory {
             @Override
             public Text text() {
                 return text;
+            }
+
+            @Override
+            public CommandRegistry commands() {
+                return commands;
             }
 
             @Override

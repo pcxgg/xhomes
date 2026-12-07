@@ -28,6 +28,14 @@ public interface Platform {
     }
 
     /**
+     * The server's command map, for commands registered and removed at runtime (the short player
+     * commands). {@link CommandRegistry#UNAVAILABLE} where it cannot be reached.
+     */
+    default CommandRegistry commands() {
+        return CommandRegistry.UNAVAILABLE;
+    }
+
+    /**
      * True while the server is shutting down, when the platform can tell (Paper and Folia).
      * On Spigot plugins are disabled before players are disconnected, so it is not needed.
      */
