@@ -62,11 +62,8 @@ public class XHomesPlugin extends JavaPlugin {
     private static final long MAINTENANCE_MS = 1000;
     /** Milliseconds the webhook thread gets to send what is queued on shutdown. */
     private static final long WEBHOOK_STOP_MS = 2000;
-    /**
-     * The plugin's service id on bstats.org. 0 keeps metrics off: register the plugin at
-     * https://bstats.org/ and put its id here (or pass --bstats-id to the generator).
-     */
-    static final int BSTATS_ID = 0;
+    /** The plugin's service id on bstats.org: https://bstats.org/plugin/bukkit/xHomes/35937. */
+    static final int BSTATS_ID = 35937;
     /**
      * System property that points the update checker at another manifest URL: the unit tests and
      * the e2e servers use it to stay off the network.
