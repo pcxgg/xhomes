@@ -2,6 +2,7 @@ package sh.pcx.xhomes.common.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -31,9 +32,10 @@ class SettingsTest {
     }
 
     @Test
-    void theUpdateCheckerAndMetricsAreOnAndWebhooksOffByDefault() {
+    void theServiceAndMetricsAreOnAndWebhooksOffByDefault() {
         Settings settings = read(Map.of(), new java.util.ArrayList<>());
-        assertTrue(settings.updateChecker());
+        assertEquals(ServiceSettings.DEFAULTS, settings.service());
+        assertTrue(settings.service().checks());
         assertTrue(settings.metrics());
         assertFalse(settings.webhooks().enabled());
         assertFalse(settings.webhooks().sends(WebhookSettings.Event.HOME_SET));
@@ -41,10 +43,50 @@ class SettingsTest {
 
     @Test
     void theIntegrationsCanBeSwitchedOff() {
-        Settings settings = read(Map.of("update-checker", Map.of("enabled", false),
+        Settings settings = read(Map.of("service", Map.of("enabled", false),
                 "metrics", Map.of("enabled", false)), new java.util.ArrayList<>());
-        assertFalse(settings.updateChecker());
+        assertFalse(settings.service().checks());
+        assertFalse(settings.service().reports());
         assertFalse(settings.metrics());
+    }
+
+    @Test
+    void eachPartOfTheServiceHasItsOwnSwitchUnderTheMasterSwitch() {
+        ServiceSettings service = read(Map.of("service", Map.of("updates", false, "reports", "off")),
+                new java.util.ArrayList<>()).service();
+        assertFalse(service.updates());
+        assertFalse(service.reports());
+        assertTrue(service.announcements());
+        assertTrue(service.languages());
+        assertTrue(service.checks(), "announcements and compatibility still need the check");
+
+        ServiceSettings onlyUpdates = read(Map.of("service", Map.of("announcements", false, "compatibility", false)),
+                new java.util.ArrayList<>()).service();
+        assertTrue(onlyUpdates.checks());
+        ServiceSettings none = read(Map.of("service", Map.of("updates", false, "announcements", false,
+                "compatibility", false)), new java.util.ArrayList<>()).service();
+        assertFalse(none.checks(), "nothing to fetch, so no request at start-up");
+        assertTrue(none.changelog(), "the changelog command still asks when an admin runs it");
+    }
+
+    @Test
+    void theUpdateCheckerSwitchMovesToTheServiceSection() {
+        ConfigTree off = new ConfigTree(Map.of("update-checker", Map.of("enabled", false)));
+        List<String> notes = new java.util.ArrayList<>();
+        Settings.serviceReplacesUpdateChecker(off, notes);
+        assertEquals(false, off.get("service.enabled"));
+        assertNull(off.get("update-checker"));
+        assertEquals(1, notes.size());
+
+        ConfigTree on = new ConfigTree(Map.of("update-checker", Map.of("enabled", true)));
+        Settings.serviceReplacesUpdateChecker(on, new java.util.ArrayList<>());
+        assertNull(on.get("service"), "on is the default");
+        assertNull(on.get("update-checker"));
+
+        ConfigTree absent = new ConfigTree(Map.of("debug", true));
+        List<String> none = new java.util.ArrayList<>();
+        Settings.serviceReplacesUpdateChecker(absent, none);
+        assertEquals(List.of(), none);
     }
 
     @Test

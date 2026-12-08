@@ -9,38 +9,44 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import sh.pcx.xhomes.bukkit.placeholder.XHomesExpansion;
 
 /**
- * The optional integrations: the PlaceholderAPI expansion, the update notice, the Discord
- * webhook and the bStats switch. A local HTTP server stands in for GitHub and Discord.
+ * The optional integrations: the PlaceholderAPI expansion, the PCX service's notices, the Discord
+ * webhook and the bStats switch. A local HTTP server stands in for api.pcx.sh and Discord.
  */
 class IntegrationsTest extends PluginTestSupport {
 
     private HttpServer http;
     private final LinkedBlockingQueue<String> posts = new LinkedBlockingQueue<>();
-    private String previousUpdateUrl;
+    private final AtomicInteger serviceRequests = new AtomicInteger();
+    private String previousServiceUrl;
 
     @AfterEach
     void stopHttp() {
         if (http != null) {
             http.stop(0);
         }
-        if (previousUpdateUrl != null) {
-            System.setProperty(XHomesPlugin.UPDATE_URL_PROPERTY, previousUpdateUrl);
+        if (previousServiceUrl != null) {
+            System.setProperty(XHomesPlugin.SERVICE_URL_PROPERTY, previousServiceUrl);
         }
     }
 
-    /** Serves {@code manifest} at /versions.json and records what is posted to /hook. */
-    private String startHttp(String manifest) throws IOException {
+    /** Serves {@code record} as the plugin's record on the PCX service and records what is posted to /hook. */
+    private String startHttp(String record) throws IOException {
         http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        http.createContext("/versions.json", exchange -> {
-            byte[] body = manifest.getBytes(StandardCharsets.UTF_8);
+        http.createContext("/v1/plugins/xhomes", exchange -> {
+            serviceRequests.incrementAndGet();
+            byte[] body = record.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
@@ -69,13 +75,29 @@ class IntegrationsTest extends PluginTestSupport {
         assertNull(expansion.onRequest(alice, "no_such_placeholder"));
     }
 
+    /** Points the plugin at the stand-in service and restarts it with {@code edit} applied to config.yml. */
+    private void restartAgainst(String base, UnaryOperator<String> edit) throws IOException {
+        previousServiceUrl = System.getProperty(XHomesPlugin.SERVICE_URL_PROPERTY);
+        System.setProperty(XHomesPlugin.SERVICE_URL_PROPERTY, base);
+        restartWithConfig(edit);
+    }
+
+    /** A record saying 99.0.0 is out, with an announcement for every version and one known problem. */
+    private static final String RECORD = """
+            {"name": "xHomes", "latest": "99.0.0", "latest_url": "https://example.org/get",
+             "latest_notes": "Everything is faster.",
+             "announcements": [{"id": "hello", "level": "info", "text": "Hello admins."},
+                               {"id": "old-only", "level": "critical", "text": "Not for you.", "max_version": "0.0.1"}],
+             "compatibility": {"minecraft": {"1.0": "98.0.0"}},
+             "unsafe_versions": [{"range": ">=0.0.0", "reason": "it is a test", "fixed_in": "99.0.0"}],
+             "changelog": []}
+            """;
+
     @Test
-    void adminsAreToldAboutANewerReleaseWhenTheyJoin() throws IOException {
-        String base = startHttp("{\"latest\": \"99.0.0\", \"latest_url\": \"https://example.org/get\"}");
-        previousUpdateUrl = System.getProperty(XHomesPlugin.UPDATE_URL_PROPERTY);
-        System.setProperty(XHomesPlugin.UPDATE_URL_PROPERTY, base + "/versions.json");
-        restartWithConfig(config -> config);
-        await("the update check", () -> plugin.updates().update().isPresent());
+    void adminsAreToldWhatTheServiceSaysWhenTheyJoin() throws IOException {
+        String base = startHttp(RECORD);
+        restartAgainst(base, config -> config);
+        await("the service's answer", () -> plugin.service().info().isPresent());
 
         PlayerMock admin = server.addPlayer("Admin");
         admin.setOp(true);
@@ -83,26 +105,69 @@ class IntegrationsTest extends PluginTestSupport {
         admin.reconnect();
         PlayerMock player = server.addPlayer("Player");
 
-        assertTrue(lines(admin).contains("xHomes 99.0.0 is available; this server runs "
-                + plugin.getPluginMeta().getVersion() + ". https://example.org/get"));
-        assertFalse(lines(player).stream().anyMatch(line -> line.contains("is available")));
+        List<String> told = lines(admin);
+        String version = plugin.getPluginMeta().getVersion();
+        assertTrue(told.contains("xHomes 99.0.0 is available; this server runs " + version
+                + ". https://example.org/get"), told.toString());
+        assertTrue(told.contains("xHomes news: Hello admins. https://docs.pcx.sh/xhomes/"), told.toString());
+        assertTrue(told.contains("xHomes " + version + " has a known problem: it is a test. Update to 99.0.0. "
+                + "https://docs.pcx.sh/xhomes/"), told.toString());
+        assertFalse(told.stream().anyMatch(line -> line.contains("Not for you")), "filtered by version");
+        assertFalse(told.stream().anyMatch(line -> line.contains("does not support")), "another Minecraft version");
+        assertEquals(List.of(), lines(player));
+
+        admin.disconnect();
+        admin.reconnect();
+        assertFalse(lines(admin).stream().anyMatch(line -> line.contains("Hello admins")),
+                "an announcement is shown once per start");
+        assertTrue(Files.readString(plugin.getDataFolder().toPath().resolve("announcements-shown.txt")).contains("hello"));
     }
 
     @Test
-    void noNoticeWhileTheUpdateCheckerIsOff() throws IOException {
-        String base = startHttp("{\"latest\": \"99.0.0\"}");
-        previousUpdateUrl = System.getProperty(XHomesPlugin.UPDATE_URL_PROPERTY);
-        System.setProperty(XHomesPlugin.UPDATE_URL_PROPERTY, base + "/versions.json");
-        restartWithConfig(config -> config.replace("update-checker:\n  enabled: true",
-                "update-checker:\n  enabled: false"));
+    void anAdminOnAMinecraftVersionTheReleaseDoesNotSupportIsWarned() throws IOException {
+        String minecraft = plugin.minecraftVersion();
+        String base = startHttp(RECORD.replace("\"1.0\": \"98.0.0\"", "\"" + minecraft + "\": \"98.0.0\""));
+        restartAgainst(base, config -> config);
+        await("the service's answer", () -> plugin.service().info().isPresent());
 
         PlayerMock admin = server.addPlayer("Admin");
         admin.setOp(true);
         admin.disconnect();
         admin.reconnect();
 
-        assertTrue(plugin.updates().result().isEmpty(), "not checked");
+        assertTrue(lines(admin).contains("xHomes " + plugin.getPluginMeta().getVersion()
+                + " does not support Minecraft " + minecraft + "; 98.0.0 or newer does. https://example.org/get"));
+    }
+
+    @Test
+    void theServiceIsNeverAskedWhileItIsSwitchedOff() throws IOException {
+        String base = startHttp(RECORD);
+        restartAgainst(base, config -> config.replaceFirst("(?m)^  enabled: true(\\R  # Tell admins)",
+                "  enabled: false$1"));
+        assertFalse(plugin.settings().service().enabled(), "the switch was found");
+
+        PlayerMock admin = server.addPlayer("Admin");
+        admin.setOp(true);
+        admin.disconnect();
+        admin.reconnect();
+        server.getScheduler().performTicks(40);
+
+        assertEquals(0, serviceRequests.get());
+        assertTrue(plugin.service().info().isEmpty());
         assertFalse(lines(admin).stream().anyMatch(line -> line.contains("is available")));
+    }
+
+    @Test
+    void anUnreachableServiceChangesNothing() {
+        // The test JVM points the client at port 1, where nothing listens.
+        PlayerMock admin = server.addPlayer("Admin");
+        admin.setOp(true);
+        admin.disconnect();
+        admin.reconnect();
+
+        assertTrue(plugin.isEnabled());
+        assertTrue(plugin.service().info().isEmpty());
+        assertEquals(List.of(), lines(admin));
     }
 
     @Test

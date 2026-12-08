@@ -46,14 +46,25 @@ info-state-failing: "failing, retrying"
 info-data: "<gray>Homes: <white><homes></white>, unsaved changes: <white><pending>"
 # <error>: the last database error.
 info-error: "<red>Last error: <error>"
-# <updates>, <metrics>, <webhooks>: state-on or state-off.
-info-features: "<gray>Update checker: <white><updates></white>, metrics: <white><metrics></white>, webhooks: <white><webhooks>"
+# <service>, <metrics>, <webhooks>: state-on or state-off.
+info-features: "<gray>PCX service: <white><service></white>, metrics: <white><metrics></white>, webhooks: <white><webhooks>"
 
-# ---------------------------------------------------------------- update checker
+# ---------------------------------------------------------------- PCX service (api.pcx.sh)
 
 # Sent on join to players with xhomes.notify. <latest>: the newer release, <version>: the
 # running one, <url>: where to download it.
 update-available: "<gold>xHomes <white><latest></white> is available; this server runs <version>. <gray><url>"
+# An announcement from the xHomes author, on join to players with xhomes.notify.
+# <text>: the announcement (in English), <url>: where to read more.
+service-announcement: "<gold>xHomes news:</gold> <white><text></white> <gray><url>"
+service-announcement-critical: "<red><bold>xHomes warning:</bold></red> <white><text></white> <gray><url>"
+# This Minecraft version needs a newer release. <version>: the running one, <minecraft>: the
+# server's Minecraft version, <required>: the first release that supports it, <url>.
+service-incompatible: "<red>xHomes <version> does not support Minecraft <minecraft>; <required> or newer does. <gray><url>"
+# The running version has a known problem. <version>, <reason>, <fixed>: the release with the
+# fix, <url>: the documentation.
+service-unsafe: "<red>xHomes <version> has a known problem: <reason>. Update to <fixed>. <gray><url>"
+service-unsafe-unfixed: "<red>xHomes <version> has a known problem: <reason>. There is no fix yet. <gray><url>"
 
 # ---------------------------------------------------------------- homes
 

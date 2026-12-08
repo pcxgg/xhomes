@@ -33,7 +33,7 @@ permissions:
     description: /xhomes info
     default: op
   xhomes.notify:
-    description: Told on join when a newer xHomes release is available
+    description: Told on join about a newer xHomes release, announcements and known problems
     default: op
   xhomes.home:
     description: /xhomes home (teleport to one of your homes)

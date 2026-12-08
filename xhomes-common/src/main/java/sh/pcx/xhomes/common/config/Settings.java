@@ -1,6 +1,7 @@
 package sh.pcx.xhomes.common.config;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -11,14 +12,14 @@ import java.util.regex.Pattern;
  *
  * @param language      one of {@link #LANGUAGES}: which bundled messages file is used
  * @param debug         log extra detail
- * @param updateChecker look for a newer release on startup and tell admins
+ * @param service       what the plugin asks the PCX service for
  * @param metrics       send anonymous usage statistics to bStats
  * @param webhooks      Discord messages for the plugin's events
  * @param storage       the database
  * @param shortCommands player commands that each run one subcommand directly
  * @param homes         home limits and the default home name
  */
-public record Settings(String language, boolean debug, boolean updateChecker, boolean metrics,
+public record Settings(String language, boolean debug, ServiceSettings service, boolean metrics,
                        WebhookSettings webhooks, StorageSettings storage, ShortCommandSettings shortCommands,
                        HomesSettings homes) {
 
@@ -26,13 +27,31 @@ public record Settings(String language, boolean debug, boolean updateChecker, bo
      * The current {@code config-version}. Bump it together with the bundled config.yml when a
      * setting is renamed or moved, and add the step to {@link #MIGRATIONS}.
      */
-    public static final int CONFIG_VERSION = 1;
+    public static final int CONFIG_VERSION = 2;
 
     /**
      * The numbered config.yml migrations, one per version below {@link #CONFIG_VERSION}:
      * {@code ConfigMigration.of(1, (tree, notes) -> tree.move("old-key", "section.new-key"))}.
      */
-    public static final List<ConfigMigration> MIGRATIONS = List.of();
+    public static final List<ConfigMigration> MIGRATIONS = List.of(
+            ConfigMigration.of(1, Settings::serviceReplacesUpdateChecker));
+
+    /**
+     * Version 2: the PCX service replaces the update checker. {@code update-checker.enabled: false}
+     * meant "contact nothing", so it becomes {@code service.enabled: false}; on (or absent), the
+     * service's defaults apply.
+     */
+    static void serviceReplacesUpdateChecker(ConfigTree tree, List<String> notes) {
+        Object old = tree.remove("update-checker");
+        Object enabled = old instanceof Map<?, ?> section ? section.get("enabled") : null;
+        if (enabled != null && String.valueOf(enabled).trim().equalsIgnoreCase("false")) {
+            tree.set("service.enabled", false);
+            notes.add("update-checker.enabled: false is now service.enabled: false (xHomes still contacts nothing)");
+        } else if (old != null) {
+            notes.add("update-checker is replaced by the service section (update notices, announcements and "
+                    + "known problems from api.pcx.sh)");
+        }
+    }
 
     /**
      * Languages with a bundled messages file; English is the fallback for all of them. Adding
@@ -52,7 +71,7 @@ public record Settings(String language, boolean debug, boolean updateChecker, bo
         return new Settings(
                 reader.choice("language", "en", LANGUAGES),
                 reader.bool("debug", false),
-                reader.bool("update-checker.enabled", true),
+                ServiceSettings.read(reader),
                 reader.bool("metrics.enabled", true),
                 WebhookSettings.read(reader),
                 StorageSettings.read(reader, StorageType.SQLITE, Set.of(StorageType.SQLITE, StorageType.MYSQL), 30),

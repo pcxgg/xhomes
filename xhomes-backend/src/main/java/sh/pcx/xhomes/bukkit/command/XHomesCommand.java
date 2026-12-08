@@ -219,7 +219,7 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         if (status.lastError() != null) {
             send(sender, "info-error", "error", status.lastError());
         }
-        send(sender, "info-features", "updates", state(plugin.settings().updateChecker()),
+        send(sender, "info-features", "service", state(plugin.settings().service().checks()),
                 "metrics", state(plugin.metricsOn()), "webhooks", state(plugin.settings().webhooks().enabled()));
     }
 

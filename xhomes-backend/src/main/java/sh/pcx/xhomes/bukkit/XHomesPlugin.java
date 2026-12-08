@@ -22,15 +22,18 @@ import sh.pcx.xhomes.bukkit.command.XHomesCommand;
 import sh.pcx.xhomes.bukkit.config.ConfigFiles;
 import sh.pcx.xhomes.bukkit.config.Messages;
 import sh.pcx.xhomes.bukkit.listener.SavedChangeListener;
-import sh.pcx.xhomes.bukkit.listener.UpdateNoticeListener;
+import sh.pcx.xhomes.bukkit.listener.ServiceNoticeListener;
 import sh.pcx.xhomes.bukkit.placeholder.Placeholders;
 import sh.pcx.xhomes.bukkit.placeholder.XHomesExpansion;
 import sh.pcx.xhomes.bukkit.platform.Platform;
 import sh.pcx.xhomes.bukkit.platform.Scheduler;
 import sh.pcx.xhomes.bukkit.platform.Text;
+import sh.pcx.xhomes.bukkit.service.ServiceNotices;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageSettings;
 import sh.pcx.xhomes.common.model.HomeLimits;
+import sh.pcx.xhomes.common.pcxapi.ServiceClient;
+import sh.pcx.xhomes.common.pcxapi.Versions;
 import sh.pcx.xhomes.common.service.DataService;
 import sh.pcx.xhomes.common.service.PendingJournal;
 import sh.pcx.xhomes.common.service.PluginLog;
@@ -38,7 +41,6 @@ import sh.pcx.xhomes.common.service.StorageThread;
 import sh.pcx.xhomes.common.storage.DataStorage;
 import sh.pcx.xhomes.common.storage.SqlDataStorage;
 import sh.pcx.xhomes.common.storage.UnavailableStorage;
-import sh.pcx.xhomes.common.update.UpdateChecker;
 import sh.pcx.xhomes.common.webhook.DiscordWebhook;
 
 /**
@@ -49,9 +51,10 @@ import sh.pcx.xhomes.common.webhook.DiscordWebhook;
  * the JDBC drivers (sqlite-jdbc, mysql-connector-j) come with every Spigot and Paper server, so
  * the plugin starts offline. Lifecycle methods run on the main thread.
  *
- * <p>The optional integrations (PlaceholderAPI, the Discord webhook, the update checker and
- * bStats) are each behind a config switch and a {@code catch (LinkageError | RuntimeException)}:
- * a missing or broken integration costs that integration, never the plugin.
+ * <p>The optional integrations (PlaceholderAPI, the Discord webhook, the PCX service and bStats)
+ * are each behind a config switch and a {@code catch (LinkageError | RuntimeException)}: a
+ * missing or broken integration costs that integration, never the plugin. The PCX service is
+ * only ever asked asynchronously, and an unreachable service changes nothing.
  *
  * <p>Not {@code final}, unlike the other classes: MockBukkit loads the plugin through a
  * generated subclass and refuses a final one.
@@ -67,12 +70,12 @@ public class XHomesPlugin extends JavaPlugin {
     /** The plugin's service id on bstats.org: https://bstats.org/plugin/bukkit/xHomes/35937. */
     static final int BSTATS_ID = 35937;
     /**
-     * System property that points the update checker at another manifest URL: the unit tests and
-     * the e2e servers use it to stay off the network.
+     * System property that points the PCX service client at another base URL: the unit tests use
+     * a local stand-in, and the e2e servers an address where nothing answers.
      */
-    public static final String UPDATE_URL_PROPERTY = "xhomes.update-checker.url";
-    /** Where releases are published; shown when the release manifest has no link of its own. */
-    public static final String RELEASES_URL = "https://github.com/pcxgg/xhomes/releases";
+    public static final String SERVICE_URL_PROPERTY = "xhomes.service.url";
+    /** How often the PCX service is asked again after start-up: every six hours, in ticks. */
+    private static final long SERVICE_CHECK_TICKS = 6 * 60 * 60 * 20L;
 
     /**
      * What {@code /<command> reload} did.
@@ -93,7 +96,8 @@ public class XHomesPlugin extends JavaPlugin {
     private DataService data;
     private Placeholders placeholders;
     private DiscordWebhook webhook;
-    private UpdateChecker updates;
+    private ServiceClient service;
+    private ServiceNotices serviceNotices;
     private Runnable unregisterExpansion;
     private ShortCommands shortCommands;
     /** The rank permissions this plugin registered; see {@link #registerLimitPermissions()}. */
@@ -152,7 +156,7 @@ public class XHomesPlugin extends JavaPlugin {
         placeholders = new Placeholders(this);
         registerPlaceholderExpansion();
         registerLimitPermissions();
-        getServer().getPluginManager().registerEvents(new UpdateNoticeListener(this), this);
+        getServer().getPluginManager().registerEvents(new ServiceNoticeListener(this), this);
         XHomesCommand command = new XHomesCommand(this);
         PluginCommand pluginCommand = Objects.requireNonNull(getCommand("xhomes"), "plugin.yml command");
         pluginCommand.setExecutor(command);
@@ -167,11 +171,12 @@ public class XHomesPlugin extends JavaPlugin {
                         .forEach(problem -> getLogger().warning("config.yml: " + problem));
             }
         });
-        updates = new UpdateChecker(log, System.getProperty(UPDATE_URL_PROPERTY, UpdateChecker.MANIFEST_URL),
+        service = new ServiceClient(log, System.getProperty(SERVICE_URL_PROPERTY, ServiceClient.BASE_URL),
                 getDescription().getVersion());
-        if (settings.updateChecker()) {
-            checkForUpdates();
-        }
+        serviceNotices = new ServiceNotices(log, () -> settings.service(), getDescription().getVersion(),
+                minecraftVersion(), dataFolder());
+        askService();
+        platform.scheduler().runGlobalTimer(this::askService, SERVICE_CHECK_TICKS, SERVICE_CHECK_TICKS);
         startMetrics();
 
         getLogger().info("xHomes " + getDescription().getVersion() + " enabled on "
@@ -244,17 +249,23 @@ public class XHomesPlugin extends JavaPlugin {
         }
     }
 
-    /** Asks GitHub for the newest release, off the main thread; the console hears about an update. */
-    private void checkForUpdates() {
-        UpdateChecker checker = updates;
-        platform.scheduler().runAsync(() -> checker.check().ifPresent(result -> {
-            if (result.updateAvailable()) {
-                getLogger().info("xHomes " + result.latest() + " is available (this server runs "
-                        + result.running() + "): " + (result.url() == null ? RELEASES_URL : result.url()));
-            } else {
-                log.debug("xHomes is up to date (" + result.running() + ")");
-            }
-        }));
+    /**
+     * Asks the PCX service what is new for this plugin, unless {@code service:} switches every
+     * part that needs it off. Off the main thread; the answer is logged by {@link ServiceNotices}
+     * and a failure is one debug line. Main thread (the global region on Folia).
+     */
+    private void askService() {
+        if (stopping || !settings.service().checks()) {
+            return;
+        }
+        ServiceClient client = service;
+        ServiceNotices notices = serviceNotices;
+        platform.scheduler().runAsync(() -> client.fetch().thenAccept(answer -> answer.ifPresent(notices::handle)));
+    }
+
+    /** The server's Minecraft version, {@code 26.3}: what the compatibility table is keyed by. */
+    public String minecraftVersion() {
+        return Versions.minecraftOf(getServer().getBukkitVersion());
     }
 
     /**
@@ -321,8 +332,8 @@ public class XHomesPlugin extends JavaPlugin {
         if (webhook != null) {
             webhook.close(WEBHOOK_STOP_MS);
         }
-        if (updates != null) {
-            updates.close();
+        if (service != null) {
+            service.close();
         }
         if (platform != null) {
             platform.close();
@@ -381,9 +392,14 @@ public class XHomesPlugin extends JavaPlugin {
         return webhook;
     }
 
-    /** The update checker and its last result. Any thread. */
-    public UpdateChecker updates() {
-        return updates;
+    /** The PCX service client and its last answer. Any thread. */
+    public ServiceClient service() {
+        return service;
+    }
+
+    /** What the PCX service's answers mean for admins. Any thread. */
+    public ServiceNotices serviceNotices() {
+        return serviceNotices;
     }
 
     /** The short player commands registered now. Main thread (the global region on Folia). */

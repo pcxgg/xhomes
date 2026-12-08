@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import sh.pcx.xhomes.common.config.ConfigMigration;
 import sh.pcx.xhomes.common.config.HomesSettings;
+import sh.pcx.xhomes.common.config.ServiceSettings;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageType;
 
@@ -110,6 +111,27 @@ class ConfigFilesTest {
         assertFalse(loaded.storageKnown(), "defaults must not stand in for the admin's database");
         assertTrue(loaded.fallback().contains("WITHOUT A DATABASE"), loaded.fallback());
         assertEquals("debug: [unclosed\n", Files.readString(folder.resolve("config.yml")), "left for the admin to fix");
+    }
+
+    @Test
+    void theUpdateCheckerOfTheFirstLayoutBecomesTheServiceSection() throws IOException {
+        writeConfig("config-version: 1\nupdate-checker:\n  enabled: false\nhomes:\n  default-limit: 5\n");
+
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+        assertFalse(loaded.settings().service().enabled(), "switched off, it still contacts nothing");
+        assertEquals(5, loaded.settings().homes().limits().defaultLimit());
+        String migrated = Files.readString(folder.resolve("config.yml"));
+        assertFalse(migrated.contains("update-checker"), migrated);
+        assertTrue(migrated.contains("config-version: 2"), migrated);
+        assertTrue(Files.exists(folder.resolve("config.v1-backup.yml")));
+        assertTrue(loaded.notices().stream().anyMatch(note -> note.contains("service.enabled: false")),
+                loaded.notices().toString());
+        assertEquals(List.of(), loaded.problems());
+
+        writeConfig("config-version: 1\nupdate-checker:\n  enabled: true\n");
+        Files.delete(folder.resolve("config.v1-backup.yml"));
+        assertEquals(ServiceSettings.DEFAULTS, ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().service());
     }
 
     @Test

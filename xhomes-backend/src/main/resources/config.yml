@@ -6,7 +6,7 @@
 
 # The layout of this file. Do not change it: xHomes updates it (and keeps a backup of
 # the old file) when a new version moves settings.
-config-version: 1
+config-version: 2
 
 # Language of the messages: "en" (English, messages.yml) is the only one bundled, and any other
 # value is replaced by "en". Edit messages.yml to change the wording.
@@ -59,12 +59,30 @@ homes:
 # Log extra detail about what xHomes does.
 debug: false
 
-# Look for a newer xHomes release when the server starts. This reads one small file
-# from GitHub (raw.githubusercontent.com); nothing is downloaded or installed. A newer release
-# is logged in the console, and players with the xhomes.notify permission are told when they
-# join.
-update-checker:
+# The PCX service (api.pcx.sh), which tells xHomes about new releases and known
+# problems. At start-up and every six hours xHomes asks it one question: what is new for
+# xHomes. Nothing about this server is sent, nothing is downloaded or installed on its
+# own, and when the service cannot be reached nothing changes. What it says is logged in the
+# console, and players with the xhomes.notify permission are told when they join.
+# More: https://docs.pcx.sh/xhomes/
+service:
+  # Off: xHomes never contacts the service (the commands below say so).
   enabled: true
+  # Tell admins about a newer release.
+  updates: true
+  # Show the author's announcements (each one once; urgent ones on every start).
+  announcements: true
+  # Warn when this Minecraft version needs a newer xHomes, or this version has a known
+  # problem.
+  compatibility: true
+  # /xh changelog: the recent releases.
+  changelog: true
+  # /xh language download <code>: get a translation of the messages.
+  languages: true
+  # /xh report [notes]: send the last error, your config with passwords, addresses and
+  # links stripped, and your notes. You see everything first, and nothing is sent until you
+  # confirm with /xh report confirm.
+  reports: true
 
 # Anonymous usage statistics on bStats (https://bstats.org/): how many servers run
 # xHomes, on which versions. Switch it off here, or for every plugin at once in

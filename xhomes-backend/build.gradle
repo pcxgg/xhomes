@@ -121,8 +121,8 @@ tasks.named('compileTestJava') {
 tasks.named('test') {
     // sqlite-jdbc loads its native library through System.load.
     jvmArgs '--enable-native-access=ALL-UNNAMED'
-    // Keeps the update checker off the network: nothing listens on port 1.
-    systemProperty 'xhomes.update-checker.url', 'http://127.0.0.1:1/versions.json'
+    // Keeps the PCX service client off the network: nothing listens on port 1.
+    systemProperty 'xhomes.service.url', 'http://127.0.0.1:1'
 }
 
 def spigotTest = tasks.register('spigotTest', Test) {
@@ -261,8 +261,8 @@ def stageE2eFiles = { files ->
     // Keep the throwaway e2e servers from reporting to bstats.org.
     files.file('plugins/bStats/config.yml', 'enabled: false\n')
 }
-// Nothing listens on port 1: the update checker stays off the network.
-def e2eJvmArgs = ['-Xmx2G', '-Dxhomes.update-checker.url=http://127.0.0.1:1/versions.json']
+// Nothing listens on port 1: the PCX service client never reaches api.pcx.sh from an e2e server.
+def e2eJvmArgs = ['-Xmx2G', '-Dxhomes.service.url=http://127.0.0.1:1']
 
 plugwright {
     testsDir.set(file('src/test/e2e'))

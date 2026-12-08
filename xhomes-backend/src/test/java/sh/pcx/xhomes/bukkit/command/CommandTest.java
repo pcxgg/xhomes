@@ -95,7 +95,7 @@ class CommandTest extends PluginTestSupport {
         assertTrue(lines.get(1).contains("SQLite (data.db)") && lines.get(1).contains("connected"), lines.toString());
         assertEquals("Homes: 0, unsaved changes: 0", lines.get(2));
         // Metrics are on only with a bStats id (--bstats-id), whatever metrics.enabled says.
-        assertTrue(lines.contains("Update checker: on, metrics: " + (plugin.metricsOn() ? "on" : "off")
+        assertTrue(lines.contains("PCX service: on, metrics: " + (plugin.metricsOn() ? "on" : "off")
                 + ", webhooks: off"), lines.toString());
     }
 
