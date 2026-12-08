@@ -207,6 +207,14 @@ tasks.named('jar') {
 tasks.named('assemble') {
     dependsOn tasks.named('shadowJar')
 }
+// The paper classes call the server's own Adventure, and must never get the relocated copy the
+// spigot classes use (a relocated Component passed to Paper throws NoSuchMethodError);
+// PlatformType looks for the server's MiniMessage by its real name.
+rootProject.verifyShadedJar(project, [
+    relocated: ['com/zaxxer/hikari', 'org/bstats', 'net/kyori'],
+    nativeUse: ['net/kyori': ['sh/pcx/xhomes/bukkit/paper/', 'sh/pcx/xhomes/bukkit/platform/PlatformType']],
+    forbidden: ['sh/pcx/xhomes/bukkit/paper/': ['sh/pcx/xhomes/lib/kyori']],
+])
 
 // ------------------------------------------------------------------ end-to-end tests
 //
