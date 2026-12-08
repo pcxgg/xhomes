@@ -232,7 +232,14 @@ rootProject.verifyShadedJar(project, [
 //
 // The test kit (plugwright 3.2.0-pcx.1): every environment runs the error watcher (an ERROR line
 // or stack trace naming xHomes fails the test that was running) and the PlugwrightKit helper
-// plugin (inventory snapshots, tick-time samples, parking load bots).
+// plugin (inventory snapshots, tick-time samples, parking load bots). Specs in
+// src/test/e2e/tests/on-demand run only through the tasks that name them:
+//   ./gradlew :xhomes-backend:e2eLoad              25 bots for 2 minutes (Paper, Folia, Spigot)
+//   ./gradlew :xhomes-backend:e2eLoadMysql         the same on Paper with storage on MariaDB
+//   ./gradlew :xhomes-backend:e2eSoak              the same for 30 minutes, heap trend after GC
+//   ./gradlew :xhomes-backend:e2eMatrix            smoke and homes suites on every supported server
+// (see the sections below, and environment.md in the pcx-plugin skill for ports and options).
+// xHomes has no menus, so there is no menu snapshot and no e2eFuzz.
 //
 // What is pinned, and what is not:
 //   Paper and Folia   the server jar: build number and SHA-256, checked on every download.
@@ -310,6 +317,12 @@ plugwright {
     errorWatcher {
         packages.add('sh.pcx.xhomes')
         plugins.add('xHomes')
+        // Spigot 1.21.4's own bug, not xHomes's: a chunk generated while the server saves its
+        // worlds at shutdown fires AsyncStructureSpawnEvent on the main thread, which CraftBukkit
+        // refuses. Its crash report lists the plugins (xHomes among them), so the watcher counted
+        // it; seen once in the version matrix (spigot-1_21_4, 2026-12-08), not on a rerun. Allowed
+        // only when no frame of the trace is xHomes's own.
+        allow.add(/^(?![\s\S]*\bat sh\.pcx\.xhomes\.)[\s\S]*AsyncStructureSpawnEvent cannot be triggered asynchronously from primary server thread\.\n\s*at org\.bukkit\.plugin\.SimplePluginManager\.callEvent[^\n]*\n\s*at net\.minecraft\.world\.level\.chunk\.ChunkGenerator/)
     }
     environments { envs ->
         envs.create('local', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
@@ -357,6 +370,209 @@ plugwright {
             spec.installKitHelper.set(true)
             // Room for the load run's bots (e2eLoad).
             spec.maxPlayers.set(40)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ on-demand suites
+//
+// The specs in src/test/e2e/tests/on-demand run only when a file filter names them, so the three
+// plugwrightTest tasks stay quick. These tasks name them, on the Paper, Folia and Spigot
+// environments above, one after another (Spigot as for plugwrightTestSpigot: -PspigotJar or
+// BuildTools). Narrow one with -Pplugwright.env=local; reports in build/reports/plugwright/
+// (matrix-<name>.md, and the kit's own under kit/).
+//   e2eLoad       tests/on-demand/load.spec.ts: 25 bots running /sethome, /home and /homes for
+//                 2 minutes (-Pplugwright.loadBots=<n>, -Pplugwright.loadDuration=<seconds>)
+//   e2eLoadMysql  the same on the mysql environment below: Paper with storage on MariaDB
+//   e2eSoak       tests/on-demand/soak.spec.ts: the same for 30 minutes (-Pplugwright.soakDuration=
+//                 <seconds>); a run of 30 minutes or more judges the heap trend after GC (growing
+//                 fails it, flat passes), a shorter run reports it INCONCLUSIVE
+//
+// The mysql environment (Paper 26.3 on this block's +4/+14) runs with storage.type "mysql" on
+// the database named by -Pe2eMysqlUrl=mysql://user:password@host:port/database (or the
+// XHOMES_TEST_MYSQL_URL environment variable, as for the storage contract tests). Start a
+// throwaway MariaDB or MySQL for it, never a database that holds anything: the run writes homes
+// for every bot into the xhomes_ tables there. ./gradlew :xhomes-backend:plugwrightTestMysql runs
+// the whole suite on it too.
+def e2eBlock = (findProperty('e2eBlock') ?: '25630') as int
+def mysqlUrl = (findProperty('e2eMysqlUrl') ?: System.getenv('XHOMES_TEST_MYSQL_URL'))?.toString()
+def mysqlMissing = 'The mysql e2e environment needs a database: pass -Pe2eMysqlUrl=mysql://user:password@host:port/database ' +
+    '(a throwaway one), or set XHOMES_TEST_MYSQL_URL'
+// Checked when the environment is provisioned, not when the build is configured, so that the
+// other tasks run without a database.
+tasks.matching { it.name == 'plugwrightProvisionMysql' }.configureEach {
+    def missing = mysqlUrl == null || mysqlUrl.isBlank()
+    doFirst {
+        if (missing) {
+            throw new GradleException(mysqlMissing)
+        }
+    }
+}
+def e2eMysqlConfig = {
+    if (mysqlUrl == null || mysqlUrl.isBlank()) {
+        // Never used: plugwrightProvisionMysql stops first (see above).
+        return e2eConfig.get()
+    }
+    def url = URI.create(mysqlUrl)
+    def (user, password) = (url.userInfo ?: 'root:').split(':', 2).toList() + ['']
+    def text = e2eConfig.get()
+    ['type: "sqlite"'         : 'type: "mysql"',
+     'host: "localhost"'      : "host: \"${url.host}\"",
+     'port: 3306'             : "port: ${url.port > 0 ? url.port : 3306}",
+     'database: "minecraft"'  : "database: \"${url.path.replaceFirst('^/', '')}\"",
+     'username: "root"'       : "username: \"${user}\"",
+     'password: ""'           : "password: \"${password}\""].each { from, to ->
+        if (!text.contains(from)) {
+            throw new GradleException("mysql e2e config: '${from}' is no longer in src/main/resources/config.yml")
+        }
+        text = text.replaceFirst(java.util.regex.Pattern.quote(from), java.util.regex.Matcher.quoteReplacement(to.toString()))
+    }
+    text
+}
+plugwright.environments { envs ->
+    envs.create('mysql', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+        spec.platform.set('paper')
+        spec.minecraftVersion.set(minecraftVersion)
+        spec.serverBuild.set(paperBuild)
+        spec.serverSha256.set(paperSha256)
+        spec.includeInMatrix.set(false)
+        spec.acceptEula.set(true)
+        spec.port.set(e2eBlock + 4)
+        spec.rconPort.set(e2eBlock + 14)
+        spec.jvmArgs.set(e2eJvmArgs(e2eBlock + 8))
+        spec.writeFiles { files ->
+            stageE2eFiles(files)
+            files.file('plugins/xHomes/config.yml', e2eMysqlConfig())
+        }
+        spec.installKitHelper.set(true)
+        spec.maxPlayers.set(40)
+    }
+}
+plugwright.matrices { m ->
+    [load: 'load run', soak: 'soak run'].each { name, what ->
+        m.register(name) { matrix ->
+            matrix.environments.addAll('local', 'folia', 'spigot')
+            matrix.testFiles.set(name)
+        }
+    }
+    m.register('loadMysql') { matrix ->
+        matrix.environments.add('mysql')
+        matrix.testFiles.set('load')
+    }
+}
+[e2eLoad     : ['plugwrightMatrixLoad', 'The load run (25 bots, 2 minutes) on Paper, Folia and Spigot'],
+ e2eLoadMysql: ['plugwrightMatrixLoadMysql', 'The load run (25 bots, 2 minutes) on Paper with storage on MariaDB (-Pe2eMysqlUrl)'],
+ e2eSoak     : ['plugwrightMatrixSoak', 'The soak run (30 minutes, heap trend) on Paper, Folia and Spigot']].each { name, info ->
+    tasks.register(name) {
+        group = 'verification'
+        description = info[1]
+        dependsOn info[0]
+    }
+}
+
+// ------------------------------------------------------------------ version matrix
+//
+// ./gradlew :xhomes-backend:e2eMatrix runs the smoke and homes suites on every supported server, one at a
+// time on this plugin's ports +3 (game) and +13 (RCON), and writes
+// build/reports/plugwright/matrix-versions.md: platform, version, build, Java and result.
+// Paper and Folia are pinned by build and SHA-256 and downloaded by plugwright. 1.21.x runs on
+// Java 21: pass -Pe2eJava21Home=<JDK 21>, or the 1.21.x targets are left out. 26.x runs on the
+// JVM that runs Gradle, or -Pe2eJava25Home. Spigot comes only as a given jar (BuildTools builds
+// it): -Pspigot1211Jar, -Pspigot1214Jar, -Pspigot12111Jar, -Pspigot2612Jar, -Pspigot262Jar,
+// -PspigotJar (26.3), each with an optional ...Sha256; a Spigot row without its jar is left out.
+// The Spigot rows are pinned by the SHA-256 of the BuildTools jars this project was tested with
+// (spigotBuiltSha256); a row then runs only with that jar (a mismatch stops it and names both
+// hashes). A jar built elsewhere has another hash: pass it with -P<row>Sha256.
+// The bots speak 1.21.1, 1.21.4, 1.21.11 and 26.x (tried); other 1.21.x versions are untried.
+def java21Home = findProperty('e2eJava21Home')?.toString()
+def java25Home = findProperty('e2eJava25Home')?.toString() ?: System.getProperty('java.home')
+// Minecraft version -> SHA-256 of the Spigot jar built for it (BuildTools build 201, 2026-12).
+def spigotBuiltSha256 = [
+    '1.21.1' : '5593568f405ece6136bb4d3e29fd549e09ed7c09d8af90e726fa262f6dabf404',
+    '1.21.4' : '0c28e9c54e4cea11d2ae49afa951b4855652aecd87c13d683465e5f16eebb767',
+    '1.21.11': '6481503fca2838776b3da5a3f1c030e1328abc2fd77d9ea1bb4814889b540dcd',
+    '26.1.2' : '95f871fd6d055ba10b5a058768ddad43b0be0286480c8eba435c835c95d5f19c',
+    '26.2'   : '675c766c5e4d13184a10316fbc89224de975b0c83d404a01462618a0742d406a',
+    '26.3'   : 'f3ed3791e11b1a2501249df5dd1bb4563cbaab865d15e96f30dfbc83f387aa66',
+]
+def givenSha = { String name, String version = null ->
+    findProperty(name)?.toString()?.trim()?.toLowerCase(Locale.ROOT) ?: (version == null ? null : spigotBuiltSha256[version])
+}
+def matrixTargets = [
+    // [platform, version, build or given jar, SHA-256]
+    ['paper', '1.21.1', 133, '39bd8c00b9e18de91dcabd3cc3dcfa5328685a53b7187a2f63280c22e2d287b9'],
+    ['paper', '1.21.4', 232, '5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc'],
+    ['paper', '1.21.11', 132, '5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba'],
+    ['paper', '26.1.2', 74, '1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7'],
+    ['paper', '26.2', 135, 'ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1'],
+    ['paper', '26.3', paperBuild, paperSha256],
+    // Folia has no 1.21.1 build.
+    ['folia', '1.21.4', 6, 'dcf2333211c1468c8eddc482bc8549600818cc661a709124a79c752f8fa2ac3a'],
+    ['folia', '1.21.11', 14, 'f52c408490a0225611e67907a3ca19f7e6da2c6bc899e715d5f46844e7103c39'],
+    ['folia', '26.1.2', 8, '607afd1c3320008e1ffd2eaee6780ace4419d5f8c527b75e79f259be79ebf57b'],
+    ['folia', '26.2', 7, '128a634192261cd38bb4a5dc54075018a0f896fd6c6f529e37dca6e99e32b3b3'],
+    ['folia', '26.3', foliaBuild, foliaSha256],
+    ['spigot', '1.21.1', findProperty('spigot1211Jar'), givenSha('spigot1211Sha256', '1.21.1')],
+    ['spigot', '1.21.4', findProperty('spigot1214Jar'), givenSha('spigot1214Sha256', '1.21.4')],
+    ['spigot', '1.21.11', findProperty('spigot12111Jar'), givenSha('spigot12111Sha256', '1.21.11')],
+    ['spigot', '26.1.2', findProperty('spigot2612Jar'), givenSha('spigot2612Sha256', '26.1.2')],
+    ['spigot', '26.2', findProperty('spigot262Jar'), givenSha('spigot262Sha256', '26.2')],
+    ['spigot', '26.3', findProperty('spigotJar'), givenSha('spigotJarSha256', '26.3')],
+]
+def matrixNames = []
+def leftOut = []
+plugwright.environments { envs ->
+    matrixTargets.each { target ->
+        def (platformName, version, buildOrJar, sha) = target
+        if (platformName == 'spigot' && buildOrJar == null) {
+            return
+        }
+        def home = version.startsWith('1.') ? java21Home : java25Home
+        if (home == null) {
+            leftOut << "${platformName} ${version}"
+            return
+        }
+        def envName = "${platformName}-${version.replace('.', '_')}"
+        matrixNames << envName
+        envs.create(envName, me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            spec.includeInMatrix.set(false)
+            spec.platform.set(platformName)
+            spec.minecraftVersion.set(version)
+            if (platformName == 'spigot') {
+                spec.serverJar.set(new File(buildOrJar.toString()))
+            } else {
+                spec.serverBuild.set(buildOrJar as int)
+            }
+            if (sha != null) {
+                spec.serverSha256.set(sha.toString())
+            }
+            spec.javaHome.set(new File(home))
+            spec.acceptEula.set(true)
+            spec.port.set(e2eBlock + 3)
+            spec.rconPort.set(e2eBlock + 13)
+            spec.jvmArgs.set(e2eJvmArgs(e2eBlock + 9))
+            spec.writeFiles { files -> stageE2eFiles(files) }
+            spec.installKitHelper.set(true)
+            spec.startTimeoutSeconds.set(300)
+        }
+    }
+}
+plugwright.matrices { m ->
+    m.register('versions') { matrix ->
+        matrix.environments.addAll(matrixNames)
+        // The smoke suite and the homes themselves (set, teleport, list, limits, rejoin), since
+        // the README promises homes on every one of these servers, not only that xHomes starts.
+        matrix.testFiles.set('smoke,homes')
+    }
+}
+tasks.register('e2eMatrix') {
+    group = 'verification'
+    description = 'The smoke and homes suites on every supported Paper, Folia and Spigot version'
+    dependsOn 'plugwrightMatrixVersions'
+    def missing = leftOut
+    doFirst {
+        if (!missing.isEmpty()) {
+            logger.warn("e2eMatrix: left out ${missing.join(', ')}: pass -Pe2eJava21Home=<JDK 21> to run 1.21.x")
         }
     }
 }

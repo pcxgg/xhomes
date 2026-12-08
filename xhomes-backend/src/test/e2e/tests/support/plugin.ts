@@ -82,3 +82,12 @@ export async function setConfig(server: ServerWrapper, path: string, value: stri
         throw new Error(`/xh reload failed: ${reload}`);
     }
 }
+
+// ------------------------------------------------------------------ load (test kit)
+
+/**
+ * The player commands the load and soak runs send (on-demand/load.spec.ts, soak.spec.ts): the
+ * ones players use most. Each bot sends one at random at most every 3 seconds; /sethome moves the
+ * bot's default home each time (a database write), /home teleports to it, /homes reads them.
+ */
+export const LOAD_COMMANDS = ['/sethome', '/home', '/homes'];
