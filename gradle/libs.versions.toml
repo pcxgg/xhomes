@@ -33,7 +33,7 @@ slf4j = "2.0.20"
 junit = "6.1.3"
 shadow = "9.6.1"
 # pcxgg fork of plugwright (e2e bots on Minecraft 26.3); mavenLocal only (see settings.gradle).
-plugwright = "3.1.0-pcx.1"
+plugwright = "3.2.0-pcx.1"
 
 [libraries]
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
