@@ -48,3 +48,6 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
 - Two servers starting at the same moment on one new, empty MySQL or MariaDB database both start;
   the second no longer stops with "Cannot prepare the database: Duplicate entry '1' for key
   'PRIMARY'".
+- MySQL/MariaDB uses whichever driver the server has (MySQL Connector/J, MariaDB Connector/J or
+  Connector/J 5); a server with none gets one console message saying what to do, instead of a
+  stack trace every ten seconds, and homes are unavailable as during any database outage.

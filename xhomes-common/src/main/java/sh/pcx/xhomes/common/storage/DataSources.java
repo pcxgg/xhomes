@@ -8,7 +8,10 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import sh.pcx.xhomes.common.config.StorageSettings;
 import sh.pcx.xhomes.common.config.StorageType;
 
@@ -17,12 +20,6 @@ import sh.pcx.xhomes.common.config.StorageType;
  * driver names and pool sizes of both backends. Called on the storage thread.
  */
 public final class DataSources {
-
-    // Plain literals on purpose: a proxy jar that shades and relocates the MySQL driver has
-    // this constant rewritten along with the classes. Spigot and Paper provide both drivers
-    // themselves, so nothing is relocated there.
-    private static final String MYSQL_DRIVER = "com.mysql.cj.jdbc.Driver";
-    private static final String SQLITE_DRIVER = "org.sqlite.JDBC";
 
     /** How long a SQLite statement waits for a lock another connection holds. */
     static final int SQLITE_BUSY_TIMEOUT_MS = 5_000;
@@ -37,10 +34,17 @@ public final class DataSources {
 
     /**
      * @param dataFolder base for a relative SQLite file name
-     * @throws StorageException if the pool cannot be created (driver missing, server down,
-     *                          bad credentials); nothing is left open in that case
+     * @throws StorageException if the pool cannot be created (no driver on the server, database
+     *                          down, bad credentials); nothing is left open in that case
      */
     public static HikariDataSource create(StorageSettings settings, Path dataFolder, String poolName)
+            throws StorageException {
+        return create(settings, dataFolder, poolName, JdbcDrivers::find);
+    }
+
+    /** @param drivers picks the driver from a list: {@link JdbcDrivers#find}, except in tests */
+    static HikariDataSource create(StorageSettings settings, Path dataFolder, String poolName,
+                                   Function<List<JdbcDrivers.Driver>, Optional<JdbcDrivers.Driver>> drivers)
             throws StorageException {
         HikariConfig config = new HikariConfig();
         config.setPoolName(poolName);
@@ -56,8 +60,10 @@ public final class DataSources {
                 } catch (IOException e) {
                     throw new StorageException("Cannot create " + file.getParent() + ": " + e.getMessage(), e);
                 }
-                config.setDriverClassName(SQLITE_DRIVER);
-                config.setJdbcUrl("jdbc:sqlite:" + file);
+                JdbcDrivers.Driver driver = drivers.apply(JdbcDrivers.SQLITE)
+                        .orElseThrow(() -> new StorageException(JdbcDrivers.sqliteMissing()));
+                useDriver(config, driver);
+                config.setJdbcUrl(driver.urlPrefix() + file);
                 // SQLite has a single writer; one connection avoids SQLITE_BUSY within this
                 // plugin. Another process on the file (a second server, a tool, a backup) is
                 // waited for: the driver sets the busy timeout first thing on a new connection.
@@ -71,8 +77,10 @@ public final class DataSources {
                 // switch does not wait for the busy timeout.
             }
             case MYSQL -> {
-                config.setDriverClassName(MYSQL_DRIVER);
-                config.setJdbcUrl("jdbc:mysql://" + settings.host() + ":" + settings.port() + "/"
+                JdbcDrivers.Driver driver = drivers.apply(JdbcDrivers.MYSQL)
+                        .orElseThrow(() -> new StorageException(JdbcDrivers.mysqlMissing()));
+                useDriver(config, driver);
+                config.setJdbcUrl(driver.urlPrefix() + settings.host() + ":" + settings.port() + "/"
                         + settings.database());
                 config.setUsername(settings.username());
                 config.setPassword(settings.password());
@@ -81,8 +89,9 @@ public final class DataSources {
                 config.setMaximumPoolSize(settings.poolSize());
                 config.setMinimumIdle(1);
                 config.setKeepaliveTime(120_000);
-                config.addDataSourceProperty("sslMode", settings.ssl() ? "REQUIRED" : "DISABLED");
-                config.addDataSourceProperty("characterEncoding", "UTF-8");
+                for (Map.Entry<String, String> property : mysqlProperties(driver, settings.ssl()).entrySet()) {
+                    config.addDataSourceProperty(property.getKey(), property.getValue());
+                }
                 config.addDataSourceProperty("connectTimeout", String.valueOf(settings.connectionTimeoutMs()));
                 config.addDataSourceProperty("socketTimeout", "30000");
                 // User-supplied properties win over the defaults above.
@@ -111,6 +120,36 @@ public final class DataSources {
             }
         }
         return source;
+    }
+
+    /**
+     * Has the pool load {@code driver} by name, which it does through the same class loaders
+     * {@link JdbcDrivers#find} checked.
+     */
+    private static void useDriver(HikariConfig config, JdbcDrivers.Driver driver) throws StorageException {
+        try {
+            config.setDriverClassName(driver.className());
+        } catch (RuntimeException e) {
+            throw new StorageException("Cannot load the JDBC driver " + driver.className() + ": " + rootMessage(e), e);
+        }
+    }
+
+    /**
+     * Encryption and character set for the MySQL/MariaDB driver in use; each names them its own
+     * way. "Required" encrypts without checking the certificate, as the MySQL driver's REQUIRED.
+     */
+    static Map<String, String> mysqlProperties(JdbcDrivers.Driver driver, boolean ssl) {
+        return switch (driver.className()) {
+            case "org.mariadb.jdbc.Driver" -> Map.of("sslMode", ssl ? "trust" : "disable");
+            case "com.mysql.jdbc.Driver" -> Map.of(
+                    "useSSL", String.valueOf(ssl),
+                    "requireSSL", String.valueOf(ssl),
+                    "verifyServerCertificate", "false",
+                    "characterEncoding", "UTF-8");
+            default -> Map.of(
+                    "sslMode", ssl ? "REQUIRED" : "DISABLED",
+                    "characterEncoding", "UTF-8");
+        };
     }
 
     /**
