@@ -26,7 +26,15 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
   `%xhomes_version%`.
 - `HomeTeleportEvent` (cancellable), `HomeSetEvent` and `HomeDeletedEvent` for other plugins.
 - A Discord webhook message when a player sets a new home, off by default.
-- `/xh info` and `/xh reload`, an update check and bStats metrics
+- `/xh info` and `/xh reload`, and bStats metrics
   ([bstats.org/plugin/bukkit/xHomes/35937](https://bstats.org/plugin/bukkit/xHomes/35937)).
+- Update notices from the PCX service (api.pcx.sh): a newer release, a warning when your
+  Minecraft version needs a newer xHomes or your version has a known problem, and the author's
+  announcements, in the console and on join for players with `xhomes.notify`. Nothing about
+  your server is sent, and when the service cannot be reached nothing changes. Each part has its
+  own switch under `service` in `config.yml`.
+- `/xh changelog` for the recent releases, `/xh language download <code>` for a translation of
+  the messages, and `/xh report [notes]` for an error report that you read before
+  `/xh report confirm` sends it, with passwords, addresses and links stripped from the config.
 - Servers sharing one MySQL or MariaDB database hold a player to one home limit between them,
   also when two of them add a home at the same moment.

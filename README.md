@@ -27,6 +27,7 @@ ranks you name, each handed out as a permission by whatever permissions plugin y
 - [Home limits](#home-limits)
 - [Storage](#storage)
 - [PlaceholderAPI](#placeholderapi)
+- [Update notices](#update-notices)
 - [For developers](#for-developers)
 - [Metrics](#metrics)
 - [Building and testing](#building-and-testing)
@@ -109,6 +110,9 @@ reported in the console).
 | `/homes` | `xhomes.list` | Short for `/xh list` |
 | `/xh info` | `xhomes.info` | Version, platform and database state |
 | `/xh reload` | `xhomes.reload` | Reloads `config.yml` and the messages |
+| `/xh changelog` | `xhomes.changelog` | The recent releases and what changed |
+| `/xh language download <code>` | `xhomes.language` | Downloads a translation of the messages |
+| `/xh report [notes]` | `xhomes.report` | Shows an error report, and sends it with `/xh report confirm` |
 
 A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case are the same name.
 `/xh tp` is short for `/xh home`, `/xh del` and `/xh remove` for `/xh delete`, `/xh homes` for
@@ -125,7 +129,10 @@ A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case ar
 | `xhomes.list` | everyone | `/xh list` and `/homes` |
 | `xhomes.info` | op | `/xh info` |
 | `xhomes.reload` | op | `/xh reload` |
-| `xhomes.notify` | op | A notice on join when a newer release is out |
+| `xhomes.changelog` | op | `/xh changelog` |
+| `xhomes.language` | op | `/xh language download` |
+| `xhomes.report` | op | `/xh report` |
+| `xhomes.notify` | op | A notice on join about a newer release, announcements and known problems |
 | `xhomes.limit.<rank>` | nobody | The number of homes set for that rank (see [Home limits](#home-limits)) |
 | `xhomes.bypass` | nobody | No limit on homes; not part of `xhomes.admin`, so grant it explicitly |
 
@@ -134,7 +141,7 @@ A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case ar
 A plain install needs no changes. These are the settings most servers look at:
 
 ```yaml
-# Language of the messages, one of the codes under Languages below.
+# Language of the messages: messages.yml for English, messages_<language>.yml otherwise.
 language: "en"
 
 homes:
@@ -150,7 +157,7 @@ Optional features, each switched in `config.yml`:
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
-| `update-checker.enabled` | `true` | Logs a newer release on startup and tells players with `xhomes.notify` |
+| `service.enabled` | `true` | Release notices and the commands that use the PCX service (see [Update notices](#update-notices)); each part has its own switch under `service` |
 | `metrics.enabled` | `true` | Anonymous usage statistics on bStats (see [Metrics](#metrics)) |
 | `webhooks.enabled` | `false` | A Discord message when a player sets a new home; set `webhooks.url` |
 | `short-commands.<command>.enabled` | `true` | Registers `/home`, `/sethome`, `/delhome` or `/homes` (under `home`, `set`, `delete`, `list`); `name` and `aliases` rename it |
@@ -173,15 +180,17 @@ that worked (`config.last-good.yml`).
 
 ### Languages
 
-Set `language` in `config.yml` to one of these codes. A message missing from a translation is
+Set `language` in `config.yml` to one of these codes, or download another with
+`/xh language download <code>` and then set it. A message missing from a translation is
 shown in English.
 
 | Code | Language | File |
 |------|----------|------|
 | `en` | English | `messages.yml` |
 
-To change the wording, edit `messages.yml`; [open an issue](https://github.com/pcxgg/xhomes/issues)
-if you would like xHomes in another language.
+To change the wording, edit `messages.yml`. To translate xHomes yourself, copy `messages.yml` to
+`messages_<code>.yml` and edit the text; [open an issue](https://github.com/pcxgg/xhomes/issues)
+if you would like it bundled.
 
 ## Home limits
 
@@ -232,6 +241,28 @@ With PlaceholderAPI installed:
 | `%xhomes_names%` | The names of their homes, separated by commas |
 | `%xhomes_version%` | The plugin version |
 
+## Update notices
+
+At start-up and every six hours xHomes asks the PCX service (`api.pcx.sh`) one question:
+what is new for xHomes. Nothing about your server is sent. The answer is logged in the
+console, and players with `xhomes.notify` are told when they join:
+
+- a newer release, with a link to it;
+- a warning when your Minecraft version needs a newer xHomes, or when your version has a
+  known problem;
+- announcements from the author, each one once.
+
+When the service cannot be reached, nothing changes and nothing is shown. Switch it all off with
+`service.enabled: false`, or one part at a time under `service` in `config.yml`.
+
+Two commands use the service only when an admin runs them: `/xh language download <code>`
+fetches a translation, checks it against its SHA-256 and saves it as `messages_<code>.yml` (an
+edited copy is kept as a backup first), and `/xh report [notes]` prepares an error report
+with the last error, the server and Java versions, and `config.yml` with passwords, addresses and
+links stripped. You see it first (every line is in `plugins/xHomes/report-preview.txt`),
+and it is only sent with `/xh report confirm`. The answer is a private link at
+`paste.pcx.sh`, which you can pass on with a bug report; reports are deleted after 30 days.
+
 ## For developers
 
 xHomes fires Bukkit events, on the main thread (the global region on Folia):
@@ -272,7 +303,7 @@ End-to-end tests boot a real server and drive it with bots. They need Node.js an
 checkout next to this repository (`../plugwright`):
 
 ```bash
-./gradlew :xhomes-backend:plugwrightTest          # Paper 26.3 build 181
+./gradlew :xhomes-backend:plugwrightTest          # Paper 26.3 build 273
 ./gradlew :xhomes-backend:plugwrightTestFolia     # Folia 26.3 build 30
 ./gradlew :xhomes-backend:plugwrightTestSpigot -PspigotJar=/path/to/spigot-26.3.jar
 ```
@@ -286,11 +317,13 @@ BuildTools produces has no SHA-256 of its own, because BuildTools does not build
 the same each time. A jar passed with `-PspigotJar` is checked only when you also pass
 `-PspigotJarSha256=<hex>`; without it the run warns and uses the jar unchecked.
 `-PtestFiles=<spec>` picks a single spec; ports are set with `-Pe2ePort`, `-Pe2eFoliaPort`,
-`-Pe2eSpigotPort` and the matching `...RconPort` properties. CI runs the unit tests only.
+`-Pe2eSpigotPort` and the matching `...RconPort` and `...ServicePort` properties (the port each
+server looks for the PCX service on; nothing listens there except a stand-in while
+`service.spec.ts` runs, so the servers never reach `api.pcx.sh`). CI runs the unit tests only.
 
 Before a release, go through [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md): it lists the
 end-to-end runs and what is checked by hand (an older server, a MySQL or MariaDB database, a permissions plugin,
-PlaceholderAPI, the webhook, bStats and the GitHub workflows).
+PlaceholderAPI, the webhook, the PCX service, bStats and the GitHub workflows).
 
 ## Support
 

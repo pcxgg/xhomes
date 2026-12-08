@@ -39,8 +39,15 @@ Tick it off for every release, and note anything you skipped in the release note
       plugin starts cleanly without PlaceholderAPI too.
 - [ ] **The Discord webhook.** Point `webhooks` at a test channel: one message arrives for each
       event that is switched on, with no mentions, and nothing arrives when it is off.
-- [ ] **The update checker.** With `versions.json` on `main` naming a newer version, the console
-      and an admin with `xhomes.notify` are told; with `update-checker.enabled: false`, nobody is.
+- [ ] **The PCX service.** On a test server with internet access: the start-up check is silent
+      when there is nothing to say; `/xh changelog` lists the releases on api.pcx.sh;
+      `/xh language download <code>` saves a file for a language the service has (and says
+      so for one it has not); `/xh report` shows the stripped config and the preview file,
+      and only `/xh report confirm` returns a paste.pcx.sh link (delete that test report
+      afterwards with the pcx-api CLI). With `service.enabled: false` nothing reaches the service,
+      and with the network cut the plugin starts and runs as before. (The unit tests and
+      service.spec.ts cover the notices and commands against a stand-in; the e2e servers never
+      reach the real service.)
 - [ ] **bStats.** The server shows up on https://bstats.org/plugin/bukkit/xHomes/35937 within
       an hour of starting (`BSTATS_ID` is 35937).
 - [ ] **GitHub.** On the first push the CI workflow and the bootstrap-forks action go green. On
@@ -49,6 +56,11 @@ Tick it off for every release, and note anything you skipped in the release note
 
 ## Publishing
 
-- [ ] The version in `build.gradle`, the `CHANGELOG.md` section and `versions.json` agree.
+- [ ] The version in `build.gradle` and the `CHANGELOG.md` section agree.
 - [ ] README and the SpigotMC page (`spigot-resource.bbcode`) describe what this release does.
-- [ ] After the release is out, `versions.json` on `main` names it, so older installs hear of it.
+- [ ] **Last, once the download exists** (the GitHub release): announce the release on api.pcx.sh
+      from the pcx-api checkout, so running servers hear of it:
+      `node scripts/pcx.mjs release xhomes <version> --url <release page> --notes "<one sentence>"
+      --change "<changelog line>" ...` (the first release adds `--name xHomes`). Check it
+      with `curl https://api.pcx.sh/v1/plugins/xhomes`. Never before the download exists: every
+      running server is told within minutes.

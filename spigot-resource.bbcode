@@ -62,6 +62,9 @@ Tested by hand and by an automated end-to-end suite that boots real Paper, Folia
 /homes                Short for /xh list
 /xh info              Version, platform and database state
 /xh reload            Reload config.yml and the messages
+/xh changelog         The recent releases and what changed
+/xh language download <code>   Download a translation of the messages
+/xh report [notes]    Show an error report; /xh report confirm sends it
 [/CODE]
 Rename or switch off the short commands under short-commands in config.yml; a name another plugin already has is left to it and reported in the console.
 
@@ -74,7 +77,10 @@ xhomes.delete         /xh delete and /delhome (everyone)
 xhomes.list           /xh list and /homes (everyone)
 xhomes.info           /xh info (op)
 xhomes.reload         /xh reload (op)
-xhomes.notify         Told on join when a newer release is out (op)
+xhomes.changelog      /xh changelog (op)
+xhomes.language       /xh language download (op)
+xhomes.report         /xh report (op)
+xhomes.notify         Told on join about a newer release, announcements and known problems (op)
 xhomes.limit.<rank>   The number of homes set for that rank (nobody until granted)
 xhomes.bypass         No limit on homes (nobody until granted, operators included)
 [/CODE]
@@ -94,14 +100,14 @@ homes:
     mvp: 10
 storage:
   type: "sqlite"   # or "mysql" for MySQL and MariaDB
-update-checker:
+service:          # release notices from api.pcx.sh; nothing about the server is sent
   enabled: true
 metrics:
   enabled: true
 webhooks:
   enabled: false
 [/CODE]
-Languages: English (en). Set language in config.yml; a message missing from a translation is shown in English.
+Languages: English (en), and more with /xh language download <code>. Set language in config.yml; a message missing from a translation is shown in English.
 Every message is in messages.yml. The full reference is in the [URL='https://github.com/pcxgg/xhomes#configuration']README[/URL].
 
 [SIZE=5][B]Links[/B][/SIZE]
