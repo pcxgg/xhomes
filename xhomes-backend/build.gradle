@@ -216,6 +216,10 @@ tasks.named('assemble') {
 // The ports are this plugin's own block (see the port registry in the pcx-plugin skill) and
 // can be moved so several checkouts run at once:
 //   -Pe2ePort= -Pe2eRconPort= -Pe2eFoliaPort= -Pe2eFoliaRconPort= -Pe2eSpigotPort= -Pe2eSpigotRconPort=
+//   -Pe2eServicePort= -Pe2eFoliaServicePort= -Pe2eSpigotServicePort=
+// The service ports are where each server looks for the PCX service (xhomes.service.url).
+// Nothing listens there, so the servers run with the service unreachable and never reach
+// api.pcx.sh; service.spec.ts answers on that port with a stand-in while it runs.
 def minecraftVersion = '26.3'
 def paperBuild = 273
 def paperSha256 = '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364'
@@ -232,6 +236,9 @@ def foliaPort = (findProperty('e2eFoliaPort') ?: '25631') as int
 def foliaRconPort = (findProperty('e2eFoliaRconPort') ?: '25641') as int
 def spigotPort = (findProperty('e2eSpigotPort') ?: '25632') as int
 def spigotRconPort = (findProperty('e2eSpigotRconPort') ?: '25642') as int
+def servicePort = (findProperty('e2eServicePort') ?: '25635') as int
+def foliaServicePort = (findProperty('e2eFoliaServicePort') ?: '25636') as int
+def spigotServicePort = (findProperty('e2eSpigotServicePort') ?: '25637') as int
 
 def e2eHelperJar = tasks.register('e2eHelperJar', Jar) {
     archiveFileName = 'XHomesE2E.jar'
@@ -261,8 +268,9 @@ def stageE2eFiles = { files ->
     // Keep the throwaway e2e servers from reporting to bstats.org.
     files.file('plugins/bStats/config.yml', 'enabled: false\n')
 }
-// Nothing listens on port 1: the PCX service client never reaches api.pcx.sh from an e2e server.
-def e2eJvmArgs = ['-Xmx2G', '-Dxhomes.service.url=http://127.0.0.1:1']
+// The PCX service client never reaches api.pcx.sh from an e2e server: it is pointed at a local
+// port where nothing listens unless service.spec.ts is answering there.
+def e2eJvmArgs = { int port -> ['-Xmx2G', "-Dxhomes.service.url=http://127.0.0.1:${port}".toString()] }
 
 plugwright {
     testsDir.set(file('src/test/e2e'))
@@ -274,7 +282,7 @@ plugwright {
             spec.acceptEula.set(true)
             spec.port.set(e2ePort)
             spec.rconPort.set(e2eRconPort)
-            spec.jvmArgs.set(e2eJvmArgs)
+            spec.jvmArgs.set(e2eJvmArgs(servicePort))
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
             spec.writeFiles { files -> stageE2eFiles(files) }
         }
@@ -284,7 +292,7 @@ plugwright {
             spec.acceptEula.set(true)
             spec.port.set(foliaPort)
             spec.rconPort.set(foliaRconPort)
-            spec.jvmArgs.set(e2eJvmArgs)
+            spec.jvmArgs.set(e2eJvmArgs(foliaServicePort))
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
             spec.writeFiles { files -> stageE2eFiles(files) }
         }
@@ -294,7 +302,7 @@ plugwright {
             spec.acceptEula.set(true)
             spec.port.set(spigotPort)
             spec.rconPort.set(spigotRconPort)
-            spec.jvmArgs.set(e2eJvmArgs)
+            spec.jvmArgs.set(e2eJvmArgs(spigotServicePort))
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries',
                                            'bundler'])
             spec.writeFiles { files -> stageE2eFiles(files) }
