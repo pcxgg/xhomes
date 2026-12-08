@@ -133,7 +133,7 @@ A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case ar
 A plain install needs no changes. These are the settings most servers look at:
 
 ```yaml
-# Language of the messages: messages.yml for English, messages_<language>.yml otherwise.
+# Language of the messages, one of the codes under Languages below.
 language: "en"
 
 homes:
@@ -179,8 +179,8 @@ shown in English.
 |------|----------|------|
 | `en` | English | `messages.yml` |
 
-To translate xHomes yourself, copy `messages.yml` to `messages_<code>.yml` and edit the
-text; [open an issue](https://github.com/pcxgg/xhomes/issues) if you would like it bundled.
+To change the wording, edit `messages.yml`; [open an issue](https://github.com/pcxgg/xhomes/issues)
+if you would like xHomes in another language.
 
 ## Home limits
 

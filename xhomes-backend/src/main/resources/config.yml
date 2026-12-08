@@ -8,9 +8,8 @@
 # the old file) when a new version moves settings.
 config-version: 1
 
-# Language of the messages. English uses messages.yml; another language uses
-# messages_<language>.yml, which is created in this folder on first use. Messages missing from
-# a translation are shown in English.
+# Language of the messages: "en" (English, messages.yml) is the only one bundled, and any other
+# value is replaced by "en". Edit messages.yml to change the wording.
 language: "en"
 
 # Short commands for players: each one runs a /xh subcommand directly, with the same
