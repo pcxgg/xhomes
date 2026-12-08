@@ -9,8 +9,8 @@ import type { PlayerWrapper, ServerWrapper } from '@plugwright/runner';
 // plugin: no rows, no cooldowns, nothing left by an earlier test. Do not rely on a name
 // carrying over from one test to the next; within a test, player.rejoin() keeps the name.
 
-/** What `/xh info` names the platform, by plugwright environment (see build.gradle). */
-export const PLATFORMS: Record<string, string> = { local: 'Paper', folia: 'Folia', spigot: 'Spigot' };
+/** What `/xh info` names the platform, by the platform the environment runs (`server.platform`). */
+export const PLATFORMS: Record<string, string> = { paper: 'Paper', folia: 'Folia', spigot: 'Spigot' };
 
 /** Runs a console command and returns its reply without legacy colour codes. */
 export async function run(server: ServerWrapper, command: string): Promise<string> {

@@ -230,6 +230,10 @@ rootProject.verifyShadedJar(project, [
 //       [-PspigotJarSha256=<hex>].
 // Narrow a run with -PtestFiles=<spec name>.
 //
+// The test kit (plugwright 3.2.0-pcx.1): every environment runs the error watcher (an ERROR line
+// or stack trace naming xHomes fails the test that was running) and the PlugwrightKit helper
+// plugin (inventory snapshots, tick-time samples, parking load bots).
+//
 // What is pinned, and what is not:
 //   Paper and Folia   the server jar: build number and SHA-256, checked on every download.
 //   Spigot, built     BuildTools (build number and SHA-256) and the Spigot revision it builds
@@ -301,6 +305,12 @@ def e2eJvmArgs = { int port -> ['-Xmx2G', "-Dxhomes.service.url=http://127.0.0.1
 
 plugwright {
     testsDir.set(file('src/test/e2e'))
+    // A line at ERROR (or SEVERE) or a stack trace that names the plugin fails the running test,
+    // naming its step. Other plugins' and the server's own errors do not count.
+    errorWatcher {
+        packages.add('sh.pcx.xhomes')
+        plugins.add('xHomes')
+    }
     environments { envs ->
         envs.create('local', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
             // Paper 26.3 (Adventure 5), the newest server the jar supports, at the build staged
@@ -312,8 +322,14 @@ plugwright {
             spec.jvmArgs.set(e2eJvmArgs(servicePort))
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
             spec.writeFiles { files -> stageE2eFiles(files) }
+            spec.installKitHelper.set(true)
+            // Room for the load run's bots (e2eLoad).
+            spec.maxPlayers.set(40)
         }
         envs.create('folia', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            // The server is staged by this build (see below), but the platform still says what it is:
+            // server.platform in the specs, and the matrix summary, read it.
+            spec.platform.set('folia')
             spec.minecraftVersion.set(minecraftVersion)
             spec.includeInMatrix.set(false)
             spec.acceptEula.set(true)
@@ -322,8 +338,13 @@ plugwright {
             spec.jvmArgs.set(e2eJvmArgs(foliaServicePort))
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries'])
             spec.writeFiles { files -> stageE2eFiles(files) }
+            spec.installKitHelper.set(true)
+            // Room for the load run's bots (e2eLoad).
+            spec.maxPlayers.set(40)
         }
         envs.create('spigot', me.drownek.plugwright.local.LocalMode.INSTANCE) { spec ->
+            // The server is staged by this build (see below), but the platform still says what it is.
+            spec.platform.set('spigot')
             spec.minecraftVersion.set(minecraftVersion)
             spec.includeInMatrix.set(false)
             spec.acceptEula.set(true)
@@ -333,6 +354,9 @@ plugwright {
             spec.cleanExcludePatterns.set(['server.jar', '.minecraft-version', '.server-build', 'cache', 'libraries',
                                            'bundler'])
             spec.writeFiles { files -> stageE2eFiles(files) }
+            spec.installKitHelper.set(true)
+            // Room for the load run's bots (e2eLoad).
+            spec.maxPlayers.set(40)
         }
     }
 }
