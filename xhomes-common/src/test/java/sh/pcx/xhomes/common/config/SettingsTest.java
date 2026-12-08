@@ -112,6 +112,15 @@ class SettingsTest {
     }
 
     @Test
+    void aLanguageIsAnyWellFormedCodeInLowerCase() {
+        List<String> problems = new java.util.ArrayList<>();
+        assertEquals("pt_br", read(Map.of("language", "PT_BR"), problems).language());
+        assertEquals(List.of(), problems);
+        assertEquals("en", read(Map.of("language", "../../evil"), problems).language());
+        assertTrue(problems.get(0).startsWith("language: '../../evil' is not a language code"), problems.toString());
+    }
+
+    @Test
     void theMigrationStepsLeadFromTheFirstLayoutToTheCurrentOne() {
         ConfigMigrations.verifyChain(Settings.MIGRATIONS, Settings.CONFIG_VERSION);
     }

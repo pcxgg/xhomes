@@ -22,6 +22,9 @@ permissions:
       xhomes.reload: true
       xhomes.info: true
       xhomes.notify: true
+      xhomes.changelog: true
+      xhomes.language: true
+      xhomes.report: true
       xhomes.home: true
       xhomes.set: true
       xhomes.delete: true
@@ -34,6 +37,15 @@ permissions:
     default: op
   xhomes.notify:
     description: Told on join about a newer xHomes release, announcements and known problems
+    default: op
+  xhomes.changelog:
+    description: /xhomes changelog
+    default: op
+  xhomes.language:
+    description: /xhomes language download (writes a messages file)
+    default: op
+  xhomes.report:
+    description: /xhomes report (sends an error report after a confirm)
     default: op
   xhomes.home:
     description: /xhomes home (teleport to one of your homes)

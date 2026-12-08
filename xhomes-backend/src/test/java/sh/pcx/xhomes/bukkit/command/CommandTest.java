@@ -104,8 +104,10 @@ class CommandTest extends PluginTestSupport {
         PlayerMock player = server.addPlayer("Alice");
         XHomesCommand command = new XHomesCommand(plugin);
         assertEquals(List.of("help", "home", "set", "delete", "list"), command.complete(player, new String[] {""}));
-        assertEquals(List.of("help", "home", "set", "delete", "list", "reload", "info"),
-                command.complete(server.getConsoleSender(), new String[] {""}));
+        assertEquals(List.of("help", "home", "set", "delete", "list", "reload", "info", "changelog", "language",
+                "report"), command.complete(server.getConsoleSender(), new String[] {""}));
+        assertEquals(List.of("download"), command.complete(server.getConsoleSender(), new String[] {"language", ""}));
+        assertEquals(List.of("confirm"), command.complete(server.getConsoleSender(), new String[] {"report", "c"}));
         assertEquals(List.of("delete", "del"), command.complete(player, new String[] {"de"}));
         assertEquals(List.of("version"), command.complete(server.getConsoleSender(), new String[] {"v"}));
     }

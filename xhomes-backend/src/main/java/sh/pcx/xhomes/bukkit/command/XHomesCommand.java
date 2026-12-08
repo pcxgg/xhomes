@@ -1,5 +1,9 @@
 package sh.pcx.xhomes.bukkit.command;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -11,6 +15,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.Command;
@@ -19,12 +24,20 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import sh.pcx.xhomes.bukkit.XHomesPlugin;
+import sh.pcx.xhomes.bukkit.config.ConfigFiles;
 import sh.pcx.xhomes.bukkit.config.Messages;
 import sh.pcx.xhomes.bukkit.event.HomeTeleportEvent;
 import sh.pcx.xhomes.bukkit.platform.AsyncCompleter;
+import sh.pcx.xhomes.bukkit.service.ErrorReports;
+import sh.pcx.xhomes.bukkit.service.LanguageFiles;
+import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.model.Home;
 import sh.pcx.xhomes.common.model.HomeLimits;
 import sh.pcx.xhomes.common.model.HomeNames;
+import sh.pcx.xhomes.common.pcxapi.ErrorReport;
+import sh.pcx.xhomes.common.pcxapi.PluginInfo;
+import sh.pcx.xhomes.common.pcxapi.ServiceClient;
+import sh.pcx.xhomes.common.pcxapi.ServiceException;
 import sh.pcx.xhomes.common.service.DataService;
 
 /**
@@ -52,6 +65,8 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
     public static final Set<String> LABELS = Set.of("xhomes", "xh");
 
     private static final int MAX_COMPLETIONS = 50;
+    /** Releases {@code changelog} lists. */
+    private static final int CHANGELOG_RELEASES = 5;
 
     @FunctionalInterface
     private interface Handler {
@@ -92,7 +107,10 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
                 new Subcommand("delete", List.of("del", "remove"), "xhomes.delete", "<name>", this::delete),
                 new Subcommand("list", List.of("homes"), "xhomes.list", "", this::list),
                 new Subcommand("reload", List.of(), "xhomes.reload", "", this::reload),
-                new Subcommand("info", List.of("version"), "xhomes.info", "", this::info));
+                new Subcommand("info", List.of("version"), "xhomes.info", "", this::info),
+                new Subcommand("changelog", List.of(), "xhomes.changelog", "", this::changelog),
+                new Subcommand("language", List.of(), "xhomes.language", "download <code>", this::language),
+                new Subcommand("report", List.of(), "xhomes.report", "[notes] | confirm", this::report));
     }
 
     // ------------------------------------------------------------------ dispatch
@@ -162,7 +180,12 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
 
     /** False for a subcommand whose feature is switched off in config.yml; homes cannot be. */
     private boolean featureOn(Subcommand sub) {
-        return true;
+        return switch (sub.name()) {
+            case "changelog" -> plugin.settings().service().changelog();
+            case "language" -> plugin.settings().service().languages();
+            case "report" -> plugin.settings().service().reports();
+            default -> true;
+        };
     }
 
     private Subcommand find(String word) {
@@ -226,6 +249,175 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
     /** The state-on or state-off word, as plain text for a placeholder. */
     private String state(boolean on) {
         return plugin.text().plain(plugin.messages().get(on ? "state-on" : "state-off"), Map.of());
+    }
+
+    // ------------------------------------------------------------------ PCX service
+
+    /** The recent releases, from the last answer, or asked for now when there is none yet. */
+    private void changelog(CommandSender sender, String typed, String[] args) {
+        if (args.length > 0) {
+            usage(sender, typed, "changelog");
+            return;
+        }
+        Optional<PluginInfo> known = plugin.service().info();
+        if (known.isPresent()) {
+            showChangelog(sender, known.get());
+            return;
+        }
+        CompletableFuture<Optional<PluginInfo>> asked = new CompletableFuture<>();
+        plugin.scheduler().runAsync(() -> plugin.service().fetch().whenComplete((answer, error) ->
+                asked.complete(answer == null ? Optional.empty() : answer)));
+        whenDone(sender, asked, answer -> {
+            if (answer.isEmpty()) {
+                send(sender, "service-unreachable", "error", "no answer");
+            } else {
+                showChangelog(sender, answer.get());
+            }
+        });
+    }
+
+    private void showChangelog(CommandSender sender, PluginInfo info) {
+        send(sender, "changelog-header", "version", plugin.getDescription().getVersion());
+        if (info.changelog().isEmpty()) {
+            send(sender, "changelog-empty");
+            return;
+        }
+        for (PluginInfo.Release release : info.changelog().subList(0,
+                Math.min(CHANGELOG_RELEASES, info.changelog().size()))) {
+            send(sender, "changelog-release", "version", release.version(),
+                    "date", release.date() == null ? "" : release.date());
+            for (String note : release.notes()) {
+                send(sender, "changelog-note", "note", note);
+            }
+        }
+    }
+
+    /** {@code language download <code>}: fetches, checks and saves a translation. */
+    private void language(CommandSender sender, String typed, String[] args) {
+        if (args.length != 2 || !args[0].equalsIgnoreCase("download")) {
+            usage(sender, typed, "language");
+            return;
+        }
+        String code = args[1].toLowerCase(Locale.ROOT);
+        if (code.equals("en")) {
+            send(sender, "language-english");
+            return;
+        }
+        if (!Settings.LANGUAGE_CODE.matcher(code).matches()) {
+            send(sender, "language-failed", "code", args[1], "error", "not a language code (such as de or pt_br)");
+            return;
+        }
+        send(sender, "language-downloading", "code", code);
+        Path folder = plugin.getDataFolder().toPath();
+        CompletableFuture<LanguageFiles.Saved> saved = new CompletableFuture<>();
+        plugin.scheduler().runAsync(() -> plugin.service().translation(code).whenComplete((file, error) -> {
+            if (error != null) {
+                saved.completeExceptionally(error);
+                return;
+            }
+            try {
+                saved.complete(LanguageFiles.save(folder, code, file.text()));
+            } catch (IOException | RuntimeException e) {
+                saved.completeExceptionally(e);
+            }
+        }));
+        whenDoneOrFailed(sender, saved, result -> {
+            if (result.unchanged()) {
+                send(sender, "language-unchanged", "file", result.file());
+                return;
+            }
+            boolean current = plugin.settings().language().equals(code);
+            send(sender, current ? "language-saved-current" : "language-saved", "file", result.file(), "code", code);
+            if (result.backup() != null) {
+                send(sender, "language-backup", "backup", result.backup());
+            }
+        }, error -> send(sender, "language-failed", "code", code, "error", error));
+    }
+
+    /**
+     * {@code report [notes]} prepares a report and shows it; {@code report confirm} sends the
+     * one this sender prepared. Nothing is sent without the confirm.
+     */
+    private void report(CommandSender sender, String typed, String[] args) {
+        String requester = sender instanceof Player player ? player.getUniqueId().toString() : "console";
+        if (args.length == 1 && args[0].equalsIgnoreCase("confirm")) {
+            Optional<ErrorReport> waiting = plugin.reports().take(requester);
+            if (waiting.isEmpty()) {
+                send(sender, "report-nothing-pending");
+                return;
+            }
+            send(sender, "report-sending");
+            CompletableFuture<ServiceClient.Submitted> sent = new CompletableFuture<>();
+            plugin.scheduler().runAsync(() -> plugin.service().report(waiting.get()).whenComplete((done, error) -> {
+                if (error != null) {
+                    sent.completeExceptionally(error);
+                } else {
+                    sent.complete(done);
+                }
+            }));
+            whenDoneOrFailed(sender, sent, done -> send(sender, "report-sent", "url", done.url()),
+                    error -> send(sender, "report-failed", "error", error));
+            return;
+        }
+        String notes = String.join(" ", args);
+        Path folder = plugin.getDataFolder().toPath();
+        ErrorReports.Environment environment = new ErrorReports.Environment(
+                ServiceClient.PLUGIN_ID, plugin.getDescription().getVersion(),
+                plugin.platform().type().displayName() + " " + Bukkit.getVersion(), plugin.minecraftVersion(),
+                System.getProperty("java.version", "unknown"));
+        CompletableFuture<ErrorReport> prepared = new CompletableFuture<>();
+        plugin.scheduler().runAsync(() -> {
+            try {
+                String config = Files.readString(folder.resolve(ConfigFiles.CONFIG), StandardCharsets.UTF_8);
+                prepared.complete(plugin.reports().prepare(requester, environment, config, notes));
+            } catch (IOException | RuntimeException e) {
+                prepared.completeExceptionally(e);
+            }
+        });
+        whenDoneOrFailed(sender, prepared, report -> {
+            send(sender, "report-header");
+            send(sender, "report-summary", "plugin", report.plugin(), "version", report.pluginVersion(),
+                    "platform", report.platform(), "minecraft", report.minecraftVersion(), "java", report.javaVersion());
+            send(sender, "report-error", "error", report.error().lines().findFirst().orElse(""),
+                    "lines", String.valueOf(report.error().lines().count()));
+            send(sender, "report-config", "lines", String.valueOf(report.config().lines().count()));
+            if (!report.notes().isEmpty()) {
+                send(sender, "report-notes", "notes", report.notes());
+            }
+            send(sender, "report-file", "file", "plugins/" + folder.getFileName() + "/" + ErrorReports.PREVIEW_FILE);
+            send(sender, "report-confirm");
+        }, error -> send(sender, "report-failed", "error", error));
+    }
+
+    /**
+     * Like {@link #whenDone}, for an admin's request to the PCX service: {@code failed} gets a
+     * message for the admin, with the seconds to wait when the service asked for that.
+     */
+    private <T> void whenDoneOrFailed(CommandSender sender, CompletableFuture<T> future, Consumer<T> then,
+                                      Consumer<String> failed) {
+        future.whenComplete((value, error) -> {
+            if (!plugin.stopping()) {
+                plugin.scheduler().runFor(sender, () -> deliverOrFail(sender, value, error, then, failed));
+            }
+        });
+    }
+
+    private <T> void deliverOrFail(CommandSender sender, T value, Throwable error, Consumer<T> then,
+                                   Consumer<String> failed) {
+        if (error == null) {
+            then.accept(value);
+            return;
+        }
+        Throwable cause = error;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        if (cause instanceof ServiceException service
+                && service.kind() == ServiceException.Kind.RATE_LIMITED) {
+            send(sender, "report-rate-limited", "seconds", String.valueOf(service.retryAfterSeconds()));
+            return;
+        }
+        failed.accept(cause.getMessage() == null ? cause.toString() : cause.getMessage());
     }
 
     // ------------------------------------------------------------------ homes
@@ -462,8 +654,16 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
         int index = args.length - 2;
         return switch (sub.name()) {
             case "home", "delete" -> index == 0 ? homeNames(sender, current) : List.of();
+            case "language" -> index == 0 ? startingWith(current, "download") : List.of();
+            case "report" -> index == 0 ? startingWith(current, "confirm") : List.of();
             default -> List.of();
         };
+    }
+
+    /** The words starting with {@code prefix}. */
+    private static List<String> startingWith(String prefix, String... words) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        return Arrays.stream(words).filter(word -> word.startsWith(lower)).toList();
     }
 
     /** The sender's own homes whose names start with {@code prefix}. */

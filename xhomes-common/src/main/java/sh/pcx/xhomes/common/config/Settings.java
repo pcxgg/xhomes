@@ -1,6 +1,7 @@
 package sh.pcx.xhomes.common.config;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -10,7 +11,9 @@ import java.util.regex.Pattern;
  * already-checked values and never touches YAML. Immutable; a reload swaps the whole record,
  * so any thread may read the one it holds.
  *
- * @param language      one of {@link #LANGUAGES}: which bundled messages file is used
+ * @param language      a language code: one of {@link #LANGUAGES}, or one whose messages file was
+ *                      downloaded into the data folder (the loader checks that and falls back to
+ *                      English)
  * @param debug         log extra detail
  * @param service       what the plugin asks the PCX service for
  * @param metrics       send anonymous usage statistics to bStats
@@ -69,7 +72,7 @@ public record Settings(String language, boolean debug, ServiceSettings service, 
     /** Reads every section; bad values are reported to {@code reader} and replaced by defaults. */
     public static Settings read(ConfigReader reader) {
         return new Settings(
-                reader.choice("language", "en", LANGUAGES),
+                language(reader),
                 reader.bool("debug", false),
                 ServiceSettings.read(reader),
                 reader.bool("metrics.enabled", true),
@@ -77,5 +80,20 @@ public record Settings(String language, boolean debug, ServiceSettings service, 
                 StorageSettings.read(reader, StorageType.SQLITE, Set.of(StorageType.SQLITE, StorageType.MYSQL), 30),
                 ShortCommandSettings.read(reader),
                 HomesSettings.read(reader));
+    }
+
+    /** The same settings in another language; the loader's fallback to English. */
+    public Settings withLanguage(String other) {
+        return new Settings(other, debug, service, metrics, webhooks, storage, shortCommands, homes);
+    }
+
+    /** A well-formed language code, lower case; whether its file exists is the loader's business. */
+    private static String language(ConfigReader reader) {
+        String value = reader.string("language", "en").trim().toLowerCase(Locale.ROOT);
+        if (!LANGUAGE_CODE.matcher(value).matches()) {
+            reader.problem("language: '" + value + "' is not a language code (such as en or pt_br), using en");
+            return "en";
+        }
+        return value;
     }
 }

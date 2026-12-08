@@ -28,6 +28,7 @@ import sh.pcx.xhomes.bukkit.placeholder.XHomesExpansion;
 import sh.pcx.xhomes.bukkit.platform.Platform;
 import sh.pcx.xhomes.bukkit.platform.Scheduler;
 import sh.pcx.xhomes.bukkit.platform.Text;
+import sh.pcx.xhomes.bukkit.service.ErrorReports;
 import sh.pcx.xhomes.bukkit.service.ServiceNotices;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageSettings;
@@ -98,6 +99,7 @@ public class XHomesPlugin extends JavaPlugin {
     private DiscordWebhook webhook;
     private ServiceClient service;
     private ServiceNotices serviceNotices;
+    private ErrorReports reports;
     private Runnable unregisterExpansion;
     private ShortCommands shortCommands;
     /** The rank permissions this plugin registered; see {@link #registerLimitPermissions()}. */
@@ -111,6 +113,9 @@ public class XHomesPlugin extends JavaPlugin {
     public void onEnable() {
         stopping = false;
         log = new BukkitLog(getLogger(), () -> settings != null && settings.debug());
+        // Remembers the plugin's last error for /xh report; sends nothing.
+        reports = new ErrorReports(dataFolder(), System::currentTimeMillis);
+        getLogger().addHandler(reports.handler());
         try {
             platform = Platform.create(this);
         } catch (RuntimeException e) {
@@ -335,6 +340,9 @@ public class XHomesPlugin extends JavaPlugin {
         if (service != null) {
             service.close();
         }
+        if (reports != null) {
+            getLogger().removeHandler(reports.handler());
+        }
         if (platform != null) {
             platform.close();
         }
@@ -400,6 +408,11 @@ public class XHomesPlugin extends JavaPlugin {
     /** What the PCX service's answers mean for admins. Any thread. */
     public ServiceNotices serviceNotices() {
         return serviceNotices;
+    }
+
+    /** The last error and the error report waiting for its confirm. Any thread. */
+    public ErrorReports reports() {
+        return reports;
     }
 
     /** The short player commands registered now. Main thread (the global region on Folia). */

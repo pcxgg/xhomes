@@ -130,4 +130,20 @@ class LanguageTest {
                 loaded.problems().toString());
         assertEquals("<red>You don't have permission to do that.", loaded.messages().get("no-permission"));
     }
+
+    @Test
+    void aDownloadedLanguageIsUsedOverEnglish() throws IOException {
+        Files.writeString(folder.resolve("config.yml"), ConfigFilesTest.bundled("config.yml")
+                .replace("language: \"en\"", "language: \"pt_br\""), StandardCharsets.UTF_8);
+        Files.writeString(folder.resolve("messages_pt_br.yml"), "no-permission: \"<red>Sem permissão.\"\n",
+                StandardCharsets.UTF_8);
+
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+        assertEquals("pt_br", loaded.settings().language());
+        assertEquals(List.of(), loaded.problems());
+        assertEquals("<red>Sem permissão.", loaded.messages().get("no-permission"));
+        assertEquals("<green>xHomes reloaded.", loaded.messages().get("reload-done"),
+                "English fills what the file lacks");
+    }
 }
