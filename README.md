@@ -68,12 +68,13 @@ One backend jar for Spigot, Paper and Folia. It picks its scheduler and text lay
 | Platform | Versions |
 |----------|----------|
 | Paper | 1.21.1 to 26.3 |
-| Folia | 1.21.x to 26.3 |
+| Folia | 1.21.4 to 26.3 |
 | Spigot | 1.21.1 to 26.3 |
 
 Every release is tested by hand and by an automated end-to-end suite that boots real Paper, Folia
-and Spigot servers and plays through them with bots; [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md)
-lists what is checked.
+and Spigot servers and plays through them with bots, on 1.21.1, 1.21.4, 1.21.11, 26.1.2, 26.2 and
+26.3 (Folia from 1.21.4); [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) lists what is
+checked.
 
 Requirements:
 
@@ -324,6 +325,43 @@ the same each time. A jar passed with `-PspigotJar` is checked only when you als
 `-Pe2eSpigotPort` and the matching `...RconPort` and `...ServicePort` properties (the port each
 server looks for the PCX service on; nothing listens there except a stand-in while
 `service.spec.ts` runs, so the servers never reach `api.pcx.sh`). CI runs the unit tests only.
+
+What the end-to-end suites cover, with the plugwright test kit on every server (any error or
+stack trace in the server log that names xHomes fails the test that was running):
+
+- `smoke.spec.ts`: the plugin starts, `/xh info` names the platform the server runs and the
+  storage, `xhomes.info` is needed for it, the console is told homes need a player, and a
+  config value it cannot use is reported on reload while the plugin keeps running.
+- `homes.spec.ts`: setting, teleporting to, listing and deleting homes with `/xh` and with the
+  short commands (and their completion), the default home, homes surviving a rejoin, the limit
+  and a rank that raises it, a lowered limit after a reload, renaming a short command, and a
+  name that is refused.
+- `service.spec.ts`: with the PCX service unreachable the plugin runs as usual; against a local
+  stand-in, `/xh changelog` and `/xh language download` make two anonymous requests and nothing
+  else.
+
+On demand, for a release (see [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md)):
+
+```bash
+./gradlew :xhomes-backend:e2eMatrix -Pe2eJava21Home=/path/to/jdk-21 \
+    -Pspigot1211Jar=... -Pspigot1214Jar=... -Pspigot12111Jar=... \
+    -Pspigot2612Jar=... -Pspigot262Jar=... -PspigotJar=...   # smoke and homes on 17 servers
+./gradlew :xhomes-backend:e2eLoad                              # 25 bots, 2 minutes, Paper/Folia/Spigot
+./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:3306/xhomes_e2e
+./gradlew :xhomes-backend:e2eSoak                              # 30 minutes, heap trend
+```
+
+- `e2eMatrix` runs the smoke and homes suites on Paper 1.21.1, 1.21.4, 1.21.11, 26.1.2, 26.2 and
+  26.3, Folia 1.21.4 to 26.3 and Spigot 1.21.1 to 26.3, each server pinned (the Spigot jars by
+  the SHA-256 in `spigotBuiltSha256`; a jar you built yourself needs `-P<row>Sha256`), 1.21.x on
+  Java 21. The summary is `xhomes-backend/build/reports/plugwright/matrix-versions.md`.
+- `e2eLoad` puts 25 bots on the server for 2 minutes, each running `/sethome`, `/home` and
+  `/homes` every few seconds besides walking and looking around, and fails below 18 TPS, on slow
+  ticks, a disconnect or a bot death. `e2eLoadMysql` does the same on Paper with storage on the
+  MySQL or MariaDB database you name (use a throwaway one: every bot's home is written there);
+  `plugwrightTestMysql` runs the three suites above on it.
+- `e2eSoak` is the load run for 30 minutes, judging whether the heap keeps growing.
+- xHomes has no menus and no proxy module, so there is no menu snapshot, GUI fuzzer or proxy run.
 
 Before a release, go through [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md): it lists the
 end-to-end runs and what is checked by hand (an older server, a MySQL or MariaDB database, a permissions plugin,

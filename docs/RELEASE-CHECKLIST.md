@@ -8,22 +8,38 @@ Tick it off for every release, and note anything you skipped in the release note
 ## Automated
 
 - [ ] `./gradlew build` passes (unit tests, including `spigotTest`).
-- [ ] The end-to-end suite passes on all three servers:
-      `./gradlew :xhomes-backend:plugwrightTest`, `plugwrightTestFolia` and `plugwrightTestSpigot`.
+- [ ] The end-to-end suite passes on all three servers, with the error watcher on (any server
+      error naming xHomes fails a test):
+      `./gradlew :xhomes-backend:plugwrightTest`, `plugwrightTestFolia` and `plugwrightTestSpigot`
+      (`-PspigotJar=<spigot-26.3 jar> -PspigotJarSha256=<its hash>`, or BuildTools builds it).
+- [ ] The version matrix passes: `./gradlew :xhomes-backend:e2eMatrix -Pe2eJava21Home=<JDK 21>`
+      with the six Spigot jars (`-Pspigot1211Jar`, `-Pspigot1214Jar`, `-Pspigot12111Jar`,
+      `-Pspigot2612Jar`, `-Pspigot262Jar`, `-PspigotJar`). It runs the smoke and homes suites on
+      Paper 1.21.1 to 26.3, Folia 1.21.4 to 26.3 and Spigot 1.21.1 to 26.3 (17 servers); read
+      `xhomes-backend/build/reports/plugwright/matrix-versions.md` and check that no row was left
+      out (the run warns when a 1.21.x row has no JDK 21 or a Spigot row no jar).
+- [ ] The load run passes: `./gradlew :xhomes-backend:e2eLoad` (25 bots running `/sethome`,
+      `/home` and `/homes` for 2 minutes on Paper, Folia and Spigot), and the same with storage
+      on a throwaway MariaDB or MySQL:
+      `./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:<port>/<database>`.
+- [ ] Before a release that changes storage, the cache or the save queue: the soak run,
+      `./gradlew :xhomes-backend:e2eSoak -Pplugwright.env=local` (30 minutes on Paper). Its report
+      (`build/reports/plugwright/kit/local/soak.md`) must say the heap trend is **flat**; a
+      shorter run says INCONCLUSIVE, which is not a pass.
 - [ ] The storage contract tests pass against MySQL or MariaDB, not only SQLite: set
       `XHOMES_TEST_MYSQL_URL=mysql://user:password@127.0.0.1:3306/xhomes_test` and run
       `./gradlew :xhomes-common:test`. Without it those tests are skipped, not passed.
 
 ## By hand
 
-- [ ] **An older server.** The jar is compiled against the oldest API the README names (1.21.1)
-      but the end-to-end suite runs 26.3 only. Start a 1.21.x Paper server and a 1.21.x Spigot
-      server with the jar: it enables without errors, the commands answer, a home is
-      set and still there after a restart, and `/xh home` teleports to it.
-- [ ] **MySQL or MariaDB on a real server.** With `storage.type: "mysql"`, homes are set, used and
-      still there after a restart. With two servers on one database and one table prefix, a home
-      set on one counts towards the limit on the other at once and is listed there within the
-      refresh interval.
+- [ ] **An older server, after a restart.** `e2eMatrix` covers starting, the commands, setting,
+      listing and teleporting to homes on every supported version, but not a restart. On a 1.21.x
+      Paper and a 1.21.x Spigot server: a home set before a restart is still there afterwards and
+      `/xh home` teleports to it.
+- [ ] **Two servers on one MySQL or MariaDB.** (`e2eLoadMysql` and `plugwrightTestMysql` cover
+      one server on MariaDB.) With two servers on one database and one table prefix, a home set
+      on one counts towards the limit on the other at once and is listed there within the
+      refresh interval, and homes are still there after a restart.
 - [ ] **Short commands next to another homes plugin.** With Essentials (or another plugin that
       has `/home`, `/sethome`, `/delhome` or `/homes`) installed, the console names each taken
       short command once at startup and that plugin keeps it; renaming the short command under

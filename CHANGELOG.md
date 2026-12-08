@@ -20,8 +20,8 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
 - A limit on homes: `homes.default-limit` for everyone, a higher number per rank under
   `homes.limits` (each rank is the permission `xhomes.limit.<rank>`), and `xhomes.bypass` for no
   limit. A lowered limit keeps the homes players already have.
-- One jar for Spigot, Paper and Folia 1.21.1 to 26.3, with SQLite or MySQL/MariaDB storage that
-  never holds up the game and keeps unsaved changes across a restart.
+- One jar for Spigot and Paper 1.21.1 to 26.3 and Folia 1.21.4 to 26.3, with SQLite or
+  MySQL/MariaDB storage that never holds up the game and keeps unsaved changes across a restart.
 - PlaceholderAPI placeholders `%xhomes_homes%`, `%xhomes_limit%`, `%xhomes_names%` and
   `%xhomes_version%`.
 - `HomeTeleportEvent` (cancellable), `HomeSetEvent` and `HomeDeletedEvent` for other plugins.
