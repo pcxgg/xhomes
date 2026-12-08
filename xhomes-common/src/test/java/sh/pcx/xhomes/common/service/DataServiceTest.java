@@ -25,7 +25,12 @@ import sh.pcx.xhomes.common.service.DataService.SetOutcome;
 import sh.pcx.xhomes.common.storage.DataStorage;
 import sh.pcx.xhomes.common.storage.StorageException;
 
-/** The cache and write queue, against an in-memory storage that can be switched off. */
+/**
+ * The cache and write queue, against an in-memory storage that can be switched off: what is
+ * particular to homes (outcomes, the limit, refreshes, the clock, what is announced). What every
+ * write must do is the test kit's DataServiceContract, run for each write in
+ * {@link SetHomeContractTest} and {@link DeleteHomeContractTest}.
+ */
 class DataServiceTest {
 
     private static final UUID ALICE = UUID.fromString("00000000-0000-0000-0000-00000000000a");
@@ -303,29 +308,6 @@ class DataServiceTest {
     }
 
     @Test
-    void aFailedWriteStaysQueuedAndIsRetriedAfterTheRetryInterval() {
-        service.start();
-        runStorageThread();
-        storage.down = true;
-
-        service.setHome(home(ALICE, "base"), 3);
-        runStorageThread();
-        assertEquals(1, service.status().pendingWrites());
-        assertFalse(service.status().healthy());
-        assertEquals(List.of("base"), names(service.homes(ALICE)), "the cache keeps serving the change");
-
-        storage.down = false;
-        service.maintenance();
-        assertEquals(1, service.status().pendingWrites(), "not before the retry interval");
-
-        clock.addAndGet(10_000);
-        service.maintenance();
-        assertEquals(0, service.status().pendingWrites());
-        assertTrue(service.status().healthy());
-        assertEquals(List.of("base"), stored(ALICE));
-    }
-
-    @Test
     void aRefreshDoesNotOverwriteAPlayerWithQueuedWrites() {
         service.start();
         runStorageThread();
@@ -370,17 +352,6 @@ class DataServiceTest {
 
         assertEquals(List.of("base", "farm", "mine"), names(service.homes(ALICE)));
         assertEquals(3, service.status().cached());
-    }
-
-    @Test
-    void writesQueuedAtShutdownAreWrittenByClose() {
-        service.start();
-        runStorageThread();
-        service.setHome(home(ALICE, "base"), 3);
-
-        service.close();
-
-        assertEquals(List.of("base"), stored(ALICE));
     }
 
     @Test
@@ -438,21 +409,6 @@ class DataServiceTest {
         assertEquals(List.of("base"), stored(ALICE));
         assertEquals(0, after.status().pendingWrites());
         assertFalse(Files.exists(journal().file()), "deleted once the queue is empty");
-    }
-
-    @Test
-    void aDamagedJournalIsReportedAndTheServiceStartsWithoutIt() throws Exception {
-        Files.writeString(journal().file(), "garbage");
-        List<String> log = new ArrayList<>();
-        DataService journalled = journalled(log);
-
-        journalled.start();
-        runStorageThread();
-
-        assertTrue(log.stream().anyMatch(line -> line.startsWith("ERROR " + PendingJournal.FILE_NAME
-                + " cannot be read")), String.valueOf(log));
-        assertTrue(journalled.status().loaded(), "the service runs on");
-        assertEquals(0, journalled.status().pendingWrites());
     }
 
     @Test
