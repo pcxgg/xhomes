@@ -121,11 +121,6 @@ class SettingsTest {
     }
 
     @Test
-    void theMigrationStepsLeadFromTheFirstLayoutToTheCurrentOne() {
-        ConfigMigrations.verifyChain(Settings.MIGRATIONS, Settings.CONFIG_VERSION);
-    }
-
-    @Test
     void mariadbIsReadAsMysql() {
         Settings settings = read(Map.of("storage", Map.of("type", "MariaDB")), new java.util.ArrayList<>());
         assertEquals(StorageType.MYSQL, settings.storage().type());

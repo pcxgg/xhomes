@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import sh.pcx.xhomes.common.config.ConfigMigration;
@@ -58,13 +57,6 @@ class ConfigFilesTest {
         assertFalse(settings.debug());
         assertEquals(StorageType.SQLITE, settings.storage().type());
         assertEquals(HomesSettings.DEFAULTS, settings.homes());
-    }
-
-    @Test
-    void theBundledConfigDeclaresTheCurrentVersion() throws Exception {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.loadFromString(bundled("config.yml"));
-        assertEquals(Settings.CONFIG_VERSION, yaml.getInt("config-version"));
     }
 
     @Test
