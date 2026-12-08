@@ -29,6 +29,7 @@ import sh.pcx.xhomes.bukkit.platform.Platform;
 import sh.pcx.xhomes.bukkit.platform.Scheduler;
 import sh.pcx.xhomes.bukkit.platform.Text;
 import sh.pcx.xhomes.bukkit.service.ErrorReports;
+import sh.pcx.xhomes.bukkit.service.ServiceCheck;
 import sh.pcx.xhomes.bukkit.service.ServiceNotices;
 import sh.pcx.xhomes.common.config.Settings;
 import sh.pcx.xhomes.common.config.StorageSettings;
@@ -55,7 +56,8 @@ import sh.pcx.xhomes.common.webhook.DiscordWebhook;
  * <p>The optional integrations (PlaceholderAPI, the Discord webhook, the PCX service and bStats)
  * are each behind a config switch and a {@code catch (LinkageError | RuntimeException)}: a
  * missing or broken integration costs that integration, never the plugin. The PCX service is
- * only ever asked asynchronously, and an unreachable service changes nothing.
+ * only ever asked asynchronously, and an unreachable service changes nothing; {@link ServiceCheck}
+ * decides when, and {@link #reload} applies the {@code service:} switches at once.
  *
  * <p>Not {@code final}, unlike the other classes: MockBukkit loads the plugin through a
  * generated subclass and refuses a final one.
@@ -99,6 +101,7 @@ public class XHomesPlugin extends JavaPlugin {
     private DiscordWebhook webhook;
     private ServiceClient service;
     private ServiceNotices serviceNotices;
+    private ServiceCheck serviceCheck;
     private ErrorReports reports;
     private Runnable unregisterExpansion;
     private ShortCommands shortCommands;
@@ -180,8 +183,10 @@ public class XHomesPlugin extends JavaPlugin {
                 getDescription().getVersion());
         serviceNotices = new ServiceNotices(log, () -> settings.service(), getDescription().getVersion(),
                 minecraftVersion(), dataFolder());
-        askService();
-        platform.scheduler().runGlobalTimer(this::askService, SERVICE_CHECK_TICKS, SERVICE_CHECK_TICKS);
+        Scheduler scheduler = platform.scheduler();
+        serviceCheck = new ServiceCheck(() -> settings.service(), this::askService,
+                task -> scheduler.runGlobalTimer(task, SERVICE_CHECK_TICKS, SERVICE_CHECK_TICKS)::cancel);
+        serviceCheck.apply();
         startMetrics();
 
         getLogger().info("xHomes " + getDescription().getVersion() + " enabled on "
@@ -257,7 +262,7 @@ public class XHomesPlugin extends JavaPlugin {
     /**
      * Asks the PCX service what is new for this plugin, unless {@code service:} switches every
      * part that needs it off. Off the main thread; the answer is logged by {@link ServiceNotices}
-     * and a failure is one debug line. Main thread (the global region on Folia).
+     * and a failure is one debug line. Any thread; returns at once.
      */
     private void askService() {
         if (stopping || !settings.service().checks()) {
@@ -320,6 +325,9 @@ public class XHomesPlugin extends JavaPlugin {
             getServer().getPluginManager().removePermission(permission);
         }
         limitPermissions.clear();
+        if (serviceCheck != null) {
+            serviceCheck.stop();
+        }
         if (platform != null) {
             platform.scheduler().cancelAll();
         }
@@ -369,6 +377,10 @@ public class XHomesPlugin extends JavaPlugin {
         List<String> problems = new ArrayList<>(loaded.problems());
         if (shortCommands != null) {
             problems.addAll(shortCommands.apply(settings.shortCommands()));
+        }
+        // Starts or stops the PCX service check to match service:, asking at once for a part switched on.
+        if (serviceCheck != null) {
+            serviceCheck.apply();
         }
         loaded.notices().forEach(getLogger()::info);
         problems.forEach(problem -> getLogger().warning("config.yml: " + problem));

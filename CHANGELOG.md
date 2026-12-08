@@ -32,7 +32,8 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
   Minecraft version needs a newer xHomes or your version has a known problem, and the author's
   announcements, in the console and on join for players with `xhomes.notify`. Nothing about
   your server is sent, and when the service cannot be reached nothing changes. Each part has its
-  own switch under `service` in `config.yml`.
+  own switch under `service` in `config.yml`, applied at once by `/xh reload` (a check switched
+  on asks right away; with all three off the six-hourly check stops).
 - `/xh changelog` for the recent releases, `/xh language download <code>` for a translation of
   the messages, and `/xh report [notes]` for an error report that you read before
   `/xh report confirm` sends it, with passwords, addresses and links stripped from the config.

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -155,6 +156,24 @@ class IntegrationsTest extends PluginTestSupport {
         assertEquals(0, serviceRequests.get());
         assertTrue(plugin.service().info().isEmpty());
         assertFalse(lines(admin).stream().anyMatch(line -> line.contains("is available")));
+    }
+
+    @Test
+    void aReloadThatSwitchesTheServiceOnAsksAtOnce() throws IOException {
+        String base = startHttp(RECORD);
+        restartAgainst(base, config -> config.replaceFirst("(?m)^  enabled: true(\\R  # Tell admins)",
+                "  enabled: false$1"));
+        server.getScheduler().performTicks(40);
+        assertEquals(0, serviceRequests.get());
+
+        Path config = plugin.getDataFolder().toPath().resolve("config.yml");
+        Files.writeString(config, Files.readString(config).replaceFirst("(?m)^  enabled: false(\\R  # Tell admins)",
+                "  enabled: true$1"));
+        assertNull(plugin.reload().error());
+        assertTrue(plugin.settings().service().enabled(), "the switch was found");
+
+        await("the service's answer", () -> plugin.service().info().isPresent());
+        assertEquals(1, serviceRequests.get(), "asked at once, not after six hours");
     }
 
     @Test

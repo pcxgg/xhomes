@@ -253,7 +253,9 @@ console, and players with `xhomes.notify` are told when they join:
 - announcements from the author, each one once.
 
 When the service cannot be reached, nothing changes and nothing is shown. Switch it all off with
-`service.enabled: false`, or one part at a time under `service` in `config.yml`.
+`service.enabled: false`, or one part at a time under `service` in `config.yml`. `/xh reload`
+applies the switches at once: switching `updates`, `announcements` or `compatibility` on asks the
+service right away, and switching all three off stops the six-hourly check.
 A command whose part is switched off is left out of help and completion, and when typed it says
 which setting switched it off.
 

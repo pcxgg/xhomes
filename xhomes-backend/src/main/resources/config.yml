@@ -66,6 +66,7 @@ debug: false
 # xHomes. Nothing about this server is sent, nothing is downloaded or installed on its
 # own, and when the service cannot be reached nothing changes. What it says is logged in the
 # console, and players with the xhomes.notify permission are told when they join.
+# /xh reload applies these switches at once: a check switched on asks right away.
 # More: https://docs.pcx.sh/xhomes/
 service:
   # Off: xHomes never contacts the service, and the commands below say they are switched off.
