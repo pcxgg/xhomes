@@ -118,7 +118,7 @@ A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case ar
 
 | Permission | Default | Grants |
 |------------|---------|--------|
-| `xhomes.admin` | op | Every command below |
+| `xhomes.admin` | op | `xhomes.home` to `xhomes.notify` below |
 | `xhomes.home` | everyone | `/xh home` and `/home` |
 | `xhomes.set` | everyone | `/xh set` and `/sethome` |
 | `xhomes.delete` | everyone | `/xh delete` and `/delhome` |
