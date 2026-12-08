@@ -42,6 +42,9 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
   also when two of them add a home at the same moment.
 
 ### Fixed
+- SQLite: starting while another program (a backup, a database tool) has the database file open
+  and locked waits for it instead of stopping with "Cannot prepare the database: [SQLITE_BUSY]
+  The database file is locked".
 - Two servers starting at the same moment on one new, empty MySQL or MariaDB database both start;
   the second no longer stops with "Cannot prepare the database: Duplicate entry '1' for key
   'PRIMARY'".

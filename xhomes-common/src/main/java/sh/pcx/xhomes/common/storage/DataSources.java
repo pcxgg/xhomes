@@ -5,6 +5,9 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Map;
 import sh.pcx.xhomes.common.config.StorageSettings;
 import sh.pcx.xhomes.common.config.StorageType;
@@ -20,6 +23,10 @@ public final class DataSources {
     // themselves, so nothing is relocated there.
     private static final String MYSQL_DRIVER = "com.mysql.cj.jdbc.Driver";
     private static final String SQLITE_DRIVER = "org.sqlite.JDBC";
+
+    /** How long a SQLite statement waits for a lock another connection holds. */
+    static final int SQLITE_BUSY_TIMEOUT_MS = 5_000;
+    private static final long SQLITE_BUSY_RETRY_MS = 20;
 
     private DataSources() {
     }
@@ -51,10 +58,17 @@ public final class DataSources {
                 }
                 config.setDriverClassName(SQLITE_DRIVER);
                 config.setJdbcUrl("jdbc:sqlite:" + file);
-                // SQLite has a single writer; one connection avoids SQLITE_BUSY entirely.
+                // SQLite has a single writer; one connection avoids SQLITE_BUSY within this
+                // plugin. Another process on the file (a second server, a tool, a backup) is
+                // waited for: the driver sets the busy timeout first thing on a new connection.
                 config.setMaximumPoolSize(1);
-                config.addDataSourceProperty("journal_mode", "WAL");
-                config.addDataSourceProperty("busy_timeout", "5000");
+                config.addDataSourceProperty("busy_timeout", String.valueOf(SQLITE_BUSY_TIMEOUT_MS));
+                // A transaction takes the write lock at BEGIN, where the busy timeout applies. A
+                // deferred one that has read first fails at once with SQLITE_BUSY when it then
+                // writes while another connection holds the lock.
+                config.addDataSourceProperty("transaction_mode", "IMMEDIATE");
+                // WAL is set once the pool is up (useWal), not as a connection property: the
+                // switch does not wait for the busy timeout.
             }
             case MYSQL -> {
                 config.setDriverClassName(MYSQL_DRIVER);
@@ -78,11 +92,55 @@ public final class DataSources {
             }
         }
 
+        HikariDataSource source;
         try {
-            return new HikariDataSource(config);
+            source = new HikariDataSource(config);
         } catch (RuntimeException e) {
             throw new StorageException("Cannot connect to " + settings.describe() + ": " + rootMessage(e), e);
         }
+        if (settings.type() == StorageType.SQLITE) {
+            try (Connection connection = source.getConnection()) {
+                useWal(connection);
+            } catch (SQLException | RuntimeException e) {
+                source.close();
+                throw new StorageException("Cannot connect to " + settings.describe() + ": " + rootMessage(e), e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                source.close();
+                throw new StorageException("Interrupted while opening " + settings.describe(), e);
+            }
+        }
+        return source;
+    }
+
+    /**
+     * Switches the SQLite file to WAL, which lets readers (a backup, another tool) work while the
+     * plugin writes. The mode is stored in the file, so every later connection uses it.
+     *
+     * <p>The switch does not wait for the busy timeout: while another connection opens the same
+     * file at that moment it fails at once with SQLITE_BUSY. It is retried for as long as the
+     * busy timeout would have waited.
+     */
+    static void useWal(Connection connection) throws SQLException, InterruptedException {
+        long deadline = System.nanoTime() + SQLITE_BUSY_TIMEOUT_MS * 1_000_000L;
+        try (Statement statement = connection.createStatement()) {
+            while (true) {
+                try {
+                    statement.execute("PRAGMA journal_mode = WAL");
+                    return;
+                } catch (SQLException e) {
+                    if (!isBusy(e) || System.nanoTime() - deadline > 0) {
+                        throw e;
+                    }
+                    Thread.sleep(SQLITE_BUSY_RETRY_MS);
+                }
+            }
+        }
+    }
+
+    /** SQLITE_BUSY, with or without an extended result code. */
+    static boolean isBusy(SQLException e) {
+        return (e.getErrorCode() & 0xff) == 5 || (e.getMessage() != null && e.getMessage().contains("SQLITE_BUSY"));
     }
 
     static String rootMessage(Throwable error) {
