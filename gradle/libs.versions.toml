@@ -23,7 +23,7 @@ paper-test = "26.3.build.181-stable"
 # pcxgg fork of MockBukkit for Minecraft 26.3; mavenLocal only (see bootstrap-forks).
 mockbukkit = "4.118.0-pcx.1"
 # PlaceholderAPI, a soft dependency of the backend: compiled against, never shaded.
-placeholderapi = "2.12.2"
+placeholderapi = "2.12.3"
 hikari = "7.1.0"
 bstats = "3.2.1"
 # Bundled by Spigot and Paper; test-only for the backend.

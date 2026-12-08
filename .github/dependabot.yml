@@ -35,3 +35,16 @@ updates:
         update-types:
           - minor
           - patch
+
+  # The end-to-end suite's npm packages (TypeScript, @types/node, rimraf). The plugwright runner is
+  # linked from a checkout by path and is not Dependabot's to move.
+  - package-ecosystem: npm
+    directory: "/xhomes-backend/src/test/e2e"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "@plugwright/runner"
+    groups:
+      e2e-tooling:
+        patterns:
+          - "*"

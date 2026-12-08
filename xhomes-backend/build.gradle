@@ -195,7 +195,7 @@ tasks.named('assemble') {
 // live in src/test/e2e/tests; the runner package is linked from a plugwright checkout next to
 // this repository (../plugwright, the pcxgg fork; see src/test/e2e/package.json). Reports go to
 // build/reports/plugwright/.
-//   ./gradlew :xhomes-backend:plugwrightTest          Paper 26.3 build 181
+//   ./gradlew :xhomes-backend:plugwrightTest          Paper 26.3 build 273
 //   ./gradlew :xhomes-backend:plugwrightTestFolia     Folia 26.3 build 30
 //   ./gradlew :xhomes-backend:plugwrightTestSpigot    Spigot 26.3 (Spigot build 4665):
 //       built once with BuildTools build 201 (needs network and git, a few minutes) into
@@ -217,8 +217,8 @@ tasks.named('assemble') {
 // can be moved so several checkouts run at once:
 //   -Pe2ePort= -Pe2eRconPort= -Pe2eFoliaPort= -Pe2eFoliaRconPort= -Pe2eSpigotPort= -Pe2eSpigotRconPort=
 def minecraftVersion = '26.3'
-def paperBuild = 181
-def paperSha256 = 'cada5af7f14363bc8545c0e973130de9431f6dc678dc612759187695027c27d9'
+def paperBuild = 273
+def paperSha256 = '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364'
 def foliaBuild = 30
 def foliaSha256 = 'a49e498c4973edbd1aaac2ca72da72e06ad8d423842f6a9595fab60e33f07cab'
 // The Spigot build BuildTools compiles (hub.spigotmc.org/versions/4665.json), and the
