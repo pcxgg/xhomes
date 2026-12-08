@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.nio.file.Path;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -109,6 +111,46 @@ abstract class StorageContractTest {
         writer();
         assertEquals(Migrations.CURRENT_VERSION, schemaVersion());
         assertEquals(List.of(), infos);
+    }
+
+    /**
+     * Two servers starting at once on an empty shared database both run the migration. The one
+     * that records a version second must take it as done, not fail on the duplicate key ("Cannot
+     * prepare the database: Duplicate entry '1' for key 'PRIMARY'", found with two backends behind
+     * a proxy).
+     */
+    @Test
+    void twoServersPreparingAnEmptyDatabaseAtOnceBothStart() throws Exception {
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 8; round++) {
+                dropAll();
+                SqlDataStorage one = open(false);
+                SqlDataStorage two = open(false);
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<?> a = threads.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    one.init();
+                    return null;
+                });
+                Future<?> b = threads.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    two.init();
+                    return null;
+                });
+                try {
+                    a.get(30, TimeUnit.SECONDS);
+                    b.get(30, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    fail("round " + round + ": " + e.getCause(), e.getCause());
+                }
+                one.close();
+                two.close();
+                assertEquals(Migrations.CURRENT_VERSION, schemaVersion(), "round " + round);
+            }
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     static Home home(UUID owner, String name, double x, long at) {

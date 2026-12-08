@@ -15,7 +15,9 @@ import sh.pcx.xhomes.common.model.HomeNames;
  * checks.
  *
  * <p>Every step must be re-runnable: MySQL commits DDL implicitly, so a step that dies half-way
- * must be able to start over ({@code CREATE TABLE IF NOT EXISTS}, and so on).
+ * must be able to start over ({@code CREATE TABLE IF NOT EXISTS}, and so on). Re-runnable steps
+ * also let two servers that start together on one empty database both migrate it: the second to
+ * record a version takes it as done.
  *
  * <p>Called on the storage thread.
  */
@@ -137,26 +139,40 @@ public final class Migrations {
                     + "the plugin understands (" + target + "); update the plugin");
         }
         for (Step step : steps.subList(from, target)) {
-            if (dialect == SqlDialect.MYSQL) {
-                // DDL commits on its own in MySQL; the step is written to be re-runnable instead.
-                step.body().apply(connection, dialect, prefix);
-                record(connection, versionTable, step.version(), now);
-                continue;
-            }
-            boolean autoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(false);
             try {
-                step.body().apply(connection, dialect, prefix);
-                record(connection, versionTable, step.version(), now);
-                connection.commit();
-            } catch (SQLException | RuntimeException e) {
-                connection.rollback();
+                apply(connection, dialect, prefix, versionTable, step, now);
+            } catch (SQLException e) {
+                // Two servers starting on one empty database both run the step; the one that
+                // records it second fails on the duplicate version. The step is done either way.
+                if (currentVersion(connection, prefix) >= step.version()) {
+                    continue;
+                }
                 throw e;
-            } finally {
-                connection.setAutoCommit(autoCommit);
             }
         }
         return new Result(from, target);
+    }
+
+    private static void apply(Connection connection, SqlDialect dialect, String prefix, String versionTable,
+                              Step step, long now) throws SQLException {
+        if (dialect == SqlDialect.MYSQL) {
+            // DDL commits on its own in MySQL; the step is written to be re-runnable instead.
+            step.body().apply(connection, dialect, prefix);
+            record(connection, versionTable, step.version(), now);
+            return;
+        }
+        boolean autoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try {
+            step.body().apply(connection, dialect, prefix);
+            record(connection, versionTable, step.version(), now);
+            connection.commit();
+        } catch (SQLException | RuntimeException e) {
+            connection.rollback();
+            throw e;
+        } finally {
+            connection.setAutoCommit(autoCommit);
+        }
     }
 
     private static void record(Connection connection, String versionTable, int version, long now)

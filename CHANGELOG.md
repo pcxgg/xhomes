@@ -40,3 +40,8 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
   A command whose `service` switch is off is left out of help and says which setting to turn on.
 - Servers sharing one MySQL or MariaDB database hold a player to one home limit between them,
   also when two of them add a home at the same moment.
+
+### Fixed
+- Two servers starting at the same moment on one new, empty MySQL or MariaDB database both start;
+  the second no longer stops with "Cannot prepare the database: Duplicate entry '1' for key
+  'PRIMARY'".
