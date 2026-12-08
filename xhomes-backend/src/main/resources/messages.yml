@@ -80,16 +80,6 @@ home-world-missing: "<red>Your home <white><home></white> is in the world <white
 # Homes have not been read from the database yet (just after a start, or while it is unreachable).
 home-unavailable: "<red>Homes are not available right now. Try again in a moment."
 
-# ---------------------------------------------------------------- units
-
-# Written after the number: 1d 2h 3m 4s.
-unit-day: "d"
-unit-hour: "h"
-unit-minute: "m"
-unit-second: "s"
-# A span that never ends.
-duration-permanent: "permanent"
-
 # ---------------------------------------------------------------- states
 
 # A switch that is on or off, where a message shows one.

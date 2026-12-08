@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Map;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
@@ -23,15 +22,6 @@ class MessagesTest {
         assertEquals("custom <time>", messages.get("a"));
         assertEquals("default b", messages.get("b"));
         assertTrue(messages.get("c").contains("missing message 'c'"));
-    }
-
-    @Test
-    void durationsUseTheLanguagesUnits() {
-        Messages messages = new Messages(Map.of("unit-day", " Tage", "unit-hour", " Std."));
-        assertEquals("1 Tage 2 Std.", messages.duration(93_600_000L));
-        assertEquals("5s", messages.duration(5_000), "units a language lacks are English");
-        assertEquals("permanent", messages.duration(Long.MAX_VALUE));
-        assertEquals("dauerhaft", new Messages(Map.of("duration-permanent", "dauerhaft")).duration(Long.MAX_VALUE));
     }
 
     @Test

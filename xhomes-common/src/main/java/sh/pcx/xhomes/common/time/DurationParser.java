@@ -14,7 +14,7 @@ public final class DurationParser {
 
     /**
      * What {@code permanent} reads as: a span that never ends. {@link DurationFormatter} writes it
-     * back as the {@code duration-permanent} word. Compare with {@link #isPermanent}.
+     * back as the word permanent. Compare with {@link #isPermanent}.
      */
     public static final Duration PERMANENT = Duration.ofMillis(Long.MAX_VALUE);
 

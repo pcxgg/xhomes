@@ -90,6 +90,27 @@ class LanguageTest {
     }
 
     @Test
+    void everyBundledMessageIsSentByTheCode() throws Exception {
+        StringBuilder code = new StringBuilder();
+        try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
+            // Messages.java is the loader; a key named only there is not shown to anyone.
+            for (Path file : files.filter(path -> path.toString().endsWith(".java"))
+                    .filter(path -> !path.endsWith(Path.of("config", "Messages.java"))).toList()) {
+                code.append(Files.readString(file, StandardCharsets.UTF_8));
+            }
+        }
+        YamlConfiguration english = yaml(ConfigFilesTest.bundled("messages.yml"));
+        for (String key : english.getKeys(false)) {
+            // The help-<subcommand> descriptions are looked up as "help-" + the subcommand's name.
+            if (key.startsWith("help-") && !key.equals("help-header") && !key.equals("help-entry")) {
+                assertTrue(code.indexOf("\"" + key.substring("help-".length()) + "\"") >= 0, key + " has no subcommand");
+                continue;
+            }
+            assertTrue(code.indexOf("\"" + key + "\"") >= 0, key + " is in messages.yml but nothing sends it");
+        }
+    }
+
+    @Test
     void englishFillsKeysATranslationLacks() throws Exception {
         Messages messages = Messages.load(yaml(""), yaml("a: \"english a\"\nb: \"english b\""),
                 yaml("a: \"deutsch a\""));

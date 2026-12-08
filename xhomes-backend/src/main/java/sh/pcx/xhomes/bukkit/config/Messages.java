@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.bukkit.configuration.ConfigurationSection;
-import sh.pcx.xhomes.common.time.DurationFormatter;
 
 /**
  * The MiniMessage templates of the configured language: the admin's messages file, then the
@@ -16,17 +15,9 @@ import sh.pcx.xhomes.common.time.DurationFormatter;
 public final class Messages {
 
     private final Map<String, String> templates;
-    private final DurationFormatter.Units units;
 
     public Messages(Map<String, String> templates) {
         this.templates = Map.copyOf(templates);
-        DurationFormatter.Units english = DurationFormatter.Units.ENGLISH;
-        this.units = new DurationFormatter.Units(
-                this.templates.getOrDefault("unit-day", english.day()),
-                this.templates.getOrDefault("unit-hour", english.hour()),
-                this.templates.getOrDefault("unit-minute", english.minute()),
-                this.templates.getOrDefault("unit-second", english.second()),
-                this.templates.getOrDefault("duration-permanent", english.permanent()));
     }
 
     /**
@@ -46,16 +37,6 @@ public final class Messages {
             }
         }
         return new Messages(out);
-    }
-
-    /** The duration units of this language (the unit-* messages, plain text). */
-    public DurationFormatter.Units units() {
-        return units;
-    }
-
-    /** A span of time for players, in this language's units: "1d 2h". */
-    public String duration(long millis) {
-        return DurationFormatter.format(millis, units);
     }
 
     /** The template for {@code key}; a visible marker when even the bundled file lacks it. */
