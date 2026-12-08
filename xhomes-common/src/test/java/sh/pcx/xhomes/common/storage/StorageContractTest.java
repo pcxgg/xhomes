@@ -2,156 +2,24 @@ package sh.pcx.xhomes.common.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import com.zaxxer.hikari.HikariDataSource;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.OptionalLong;
 import java.util.UUID;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import sh.pcx.xhomes.common.config.StorageSettings;
 import sh.pcx.xhomes.common.model.Home;
 import sh.pcx.xhomes.common.model.HomeLimits;
+import sh.pcx.xhomes.common.testkit.StorageContract;
 
-/** The behaviour every {@link DataStorage} backend must show; subclasses supply the database. */
-abstract class StorageContractTest {
+/**
+ * The behaviour of {@link SqlDataStorage}: the test kit's {@link StorageContract} (migrations,
+ * schema, read-only clients, two servers preparing one database, the clock) plus the homes
+ * table's own operations. Subclasses supply the database.
+ */
+abstract class StorageContractTest extends StorageContract {
 
     static final UUID ALICE = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     static final UUID BOB = UUID.fromString("00000000-0000-0000-0000-00000000000b");
-
-    @TempDir
-    Path dataFolder;
-
-    StorageSettings settings;
-    final List<String> infos = new ArrayList<>();
-    private final List<SqlDataStorage> opened = new ArrayList<>();
-
-    /** Settings for an empty database (a unique table prefix on shared servers). */
-    abstract StorageSettings settings();
-
-    /** Drops what the test created. */
-    abstract void cleanUp() throws Exception;
-
-    @BeforeEach
-    void setUp() {
-        settings = settings();
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        for (SqlDataStorage storage : opened) {
-            storage.close();
-        }
-        cleanUp();
-    }
-
-    SqlDataStorage open(boolean readOnly) {
-        SqlDataStorage storage = new SqlDataStorage(settings, dataFolder, readOnly, infos::add, "test");
-        opened.add(storage);
-        return storage;
-    }
-
-    SqlDataStorage writer() throws StorageException {
-        SqlDataStorage storage = open(false);
-        storage.init();
-        return storage;
-    }
-
-    /** Runs {@code sql} on a fresh connection. */
-    void execute(String... sql) throws StorageException, SQLException {
-        try (HikariDataSource source = DataSources.create(settings, dataFolder, "test-admin");
-             Connection connection = source.getConnection();
-             Statement statement = connection.createStatement()) {
-            for (String line : sql) {
-                statement.execute(line);
-            }
-        }
-    }
-
-    int schemaVersion() throws StorageException, SQLException {
-        try (HikariDataSource source = DataSources.create(settings, dataFolder, "test-admin");
-             Connection connection = source.getConnection()) {
-            return Migrations.currentVersion(connection, settings.tablePrefix());
-        }
-    }
-
-    /** Drops every table the plugin creates; for databases that outlive the test. */
-    void dropAll() throws StorageException, SQLException {
-        execute("DROP TABLE IF EXISTS " + settings.table("homes"),
-                "DROP TABLE IF EXISTS " + settings.table("schema_version"));
-    }
-
-    @Test
-    void anEmptyDatabaseIsMigratedToTheCurrentVersion() throws Exception {
-        writer();
-        assertEquals(Migrations.CURRENT_VERSION, schemaVersion());
-        assertTrue(infos.stream().anyMatch(line -> line.contains("from version 0")), infos.toString());
-    }
-
-    @Test
-    void preparingTheDatabaseAgainChangesNothing() throws Exception {
-        writer().close();
-        infos.clear();
-        writer();
-        assertEquals(Migrations.CURRENT_VERSION, schemaVersion());
-        assertEquals(List.of(), infos);
-    }
-
-    /**
-     * Two servers starting at once on an empty shared database both run the migration. The one
-     * that records a version second must take it as done, not fail on the duplicate key ("Cannot
-     * prepare the database: Duplicate entry '1' for key 'PRIMARY'", found with two backends behind
-     * a proxy).
-     */
-    @Test
-    void twoServersPreparingAnEmptyDatabaseAtOnceBothStart() throws Exception {
-        ExecutorService threads = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 0; round < 8; round++) {
-                dropAll();
-                SqlDataStorage one = open(false);
-                SqlDataStorage two = open(false);
-                CyclicBarrier start = new CyclicBarrier(2);
-                Future<?> a = threads.submit(() -> {
-                    start.await(5, TimeUnit.SECONDS);
-                    one.init();
-                    return null;
-                });
-                Future<?> b = threads.submit(() -> {
-                    start.await(5, TimeUnit.SECONDS);
-                    two.init();
-                    return null;
-                });
-                try {
-                    a.get(30, TimeUnit.SECONDS);
-                    b.get(30, TimeUnit.SECONDS);
-                } catch (ExecutionException e) {
-                    fail("round " + round + ": " + e.getCause(), e.getCause());
-                }
-                one.close();
-                two.close();
-                assertEquals(Migrations.CURRENT_VERSION, schemaVersion(), "round " + round);
-            }
-        } finally {
-            threads.shutdownNow();
-        }
-    }
 
     static Home home(UUID owner, String name, double x, long at) {
         return Home.create(owner, name, "world", x, 64, -8.5, 90f, -12.5f, at);
@@ -209,49 +77,41 @@ abstract class StorageContractTest {
     }
 
     /**
-     * Two servers on one database (two storage handles, each with its own storage thread) setting
-     * a new home for the same player at the same moment: the limit holds, both writes answer,
-     * and each answer is what the database then holds. Rounds alternate between a player without
-     * homes (limit 1) and one with a home already (limit 2), because a database may lock the two
-     * cases differently; the new names sort on either side of the existing one ("a" before "m",
-     * "z" after), which on MySQL puts the two inserts in different index gaps.
+     * Two servers on one database (two storage handles, each with its own pool) setting a new home
+     * for the same player at the same moment: the limit holds, both writes answer, and each
+     * answer is what the database then holds. Rounds alternate between a player without homes
+     * (limit 1) and one with a home already (limit 2), because a database may lock the two cases
+     * differently; the new names sort on either side of the existing one ("a" before "m", "z"
+     * after), which on MySQL puts the two inserts in different index gaps.
      */
     @Test
     void twoServersSettingHomesAtOnceNeverTakeAPlayerPastTheLimit() throws Exception {
-        SqlDataStorage first = writer();
-        SqlDataStorage second = writer();
-        ExecutorService threads = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 0; round < 40; round++) {
-                UUID owner = new UUID(0x5eed, round);
-                int limit = round % 2 == 0 ? 1 : 2;
-                if (limit == 2) {
-                    first.setHome(home(owner, "m", 0, 500), limit);
-                }
-                long at = 1000 + round;
-                CyclicBarrier together = new CyclicBarrier(2);
-                Future<List<Home>> fromFirst = threads.submit(() -> {
-                    together.await(5, TimeUnit.SECONDS);
-                    return first.setHome(home(owner, "a", 1, at), limit);
-                });
-                Future<List<Home>> fromSecond = threads.submit(() -> {
-                    together.await(5, TimeUnit.SECONDS);
-                    return second.setHome(home(owner, "z", 2, at), limit);
-                });
-                List<Home> answerA = fromFirst.get(30, TimeUnit.SECONDS);
-                List<Home> answerB = fromSecond.get(30, TimeUnit.SECONDS);
-
-                List<String> stored = names(first.loadHomes(owner));
-                assertEquals(limit, stored.size(), "round " + round + ": " + stored);
-                assertTrue(stored.contains("a") != stored.contains("z"), "round " + round + ": " + stored);
-                assertTrue(answerA.size() <= limit && answerB.size() <= limit,
-                        "round " + round + ": " + names(answerA) + " " + names(answerB));
-                assertEquals(stored.contains("a"), names(answerA).contains("a"), "round " + round);
-                assertEquals(stored.contains("z"), names(answerB).contains("z"), "round " + round);
-            }
-        } finally {
-            threads.shutdownNow();
+        int rounds = 40;
+        SqlDataStorage setup = writer();
+        for (int round = 1; round < rounds; round += 2) {
+            setup.setHome(home(owner(round), "m", 0, 500), limit(round));
         }
+        together(rounds,
+                (storage, round) -> storage.setHome(home(owner(round), "a", 1, 1000 + round), limit(round)),
+                (storage, round) -> storage.setHome(home(owner(round), "z", 2, 1000 + round), limit(round)),
+                (round, answerA, answerB) -> {
+                    int limit = limit(round);
+                    List<String> stored = names(setup.loadHomes(owner(round)));
+                    assertEquals(limit, stored.size(), "round " + round + ": " + stored);
+                    assertTrue(stored.contains("a") != stored.contains("z"), "round " + round + ": " + stored);
+                    assertTrue(answerA.size() <= limit && answerB.size() <= limit,
+                            "round " + round + ": " + names(answerA) + " " + names(answerB));
+                    assertEquals(stored.contains("a"), names(answerA).contains("a"), "round " + round);
+                    assertEquals(stored.contains("z"), names(answerB).contains("z"), "round " + round);
+                });
+    }
+
+    private static UUID owner(int round) {
+        return new UUID(0x5eed, round);
+    }
+
+    private static int limit(int round) {
+        return round % 2 == 0 ? 1 : 2;
     }
 
     @Test
@@ -309,49 +169,10 @@ abstract class StorageContractTest {
     }
 
     @Test
-    void aSharedDatabaseReportsItsClockAndALocalFileLeavesItToThisMachine() throws Exception {
-        long before = System.currentTimeMillis();
-        OptionalLong storageClock = writer().currentTimeMillis();
-        if (DataSources.dialect(settings) == SqlDialect.MYSQL) {
-            // The database server's clock; a test database runs nearby.
-            assertTrue(Math.abs(storageClock.orElseThrow() - before) < 60_000, storageClock + ", local " + before);
-        } else {
-            assertEquals(OptionalLong.empty(), storageClock);
-        }
-    }
-
-    @Test
-    void aReadOnlyClientWaitsUntilAWriterHasCreatedTheSchema() throws Exception {
-        SqlDataStorage reader = open(true);
-        assertThrows(SchemaNotReadyException.class, reader::init);
-
+    void aReadOnlyClientReadsWhatAWriterWrote() throws Exception {
         writer().setHome(home(ALICE, "base", 1, 1000), 1);
+        SqlDataStorage reader = open(true);
         reader.init();
         assertEquals(List.of("base"), names(reader.loadHomes(ALICE)));
-    }
-
-    @Test
-    void aSchemaFromANewerPluginIsRefused() throws Exception {
-        writer().close();
-        execute("INSERT INTO " + settings.table("schema_version") + " (version, applied_at) VALUES ("
-                + (Migrations.CURRENT_VERSION + 1) + ", 0)");
-
-        StorageException error = assertThrows(StorageException.class, () -> writer());
-        assertTrue(error.getMessage().contains("newer"), error.getMessage());
-    }
-
-    @Test
-    void aStepThatFailsIsNotRecordedAndRunsAgainNextTime() throws Exception {
-        List<Migrations.Step> steps = new ArrayList<>(Migrations.STEPS);
-        int broken = steps.size() + 1;
-        steps.add(new Migrations.Step(broken, "broken", (connection, dialect, prefix) -> {
-            throw new SQLException("boom");
-        }));
-        try (HikariDataSource source = DataSources.create(settings, dataFolder, "test-admin");
-             Connection connection = source.getConnection()) {
-            assertThrows(SQLException.class, () -> Migrations.migrate(connection, DataSources.dialect(settings),
-                    settings.tablePrefix(), steps, 0));
-            assertEquals(broken - 1, Migrations.currentVersion(connection, settings.tablePrefix()));
-        }
     }
 }

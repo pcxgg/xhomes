@@ -171,7 +171,7 @@ public final class SqlDataStorage implements DataStorage {
     }
 
     /** MySQL's "Deadlock found when trying to get lock; try restarting transaction". */
-    private static boolean isDeadlock(SQLException e) {
+    static boolean isDeadlock(SQLException e) {
         return e.getErrorCode() == 1213 || "40001".equals(e.getSQLState());
     }
 
