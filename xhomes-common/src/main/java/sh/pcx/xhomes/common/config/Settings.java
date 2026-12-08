@@ -2,6 +2,7 @@ package sh.pcx.xhomes.common.config;
 
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Everything config.yml says, validated once. Exists so the rest of the plugin reads typed,
@@ -39,6 +40,12 @@ public record Settings(String language, boolean debug, boolean updateChecker, bo
      * every {@code <tag>}), and add the code here. LanguageTest enforces the parity.
      */
     public static final List<String> LANGUAGES = List.of("en");
+
+    /**
+     * What a language code looks like, here and on the PCX service: {@code de}, {@code pt_br}.
+     * Codes are lower case; nothing else may reach a file name.
+     */
+    public static final Pattern LANGUAGE_CODE = Pattern.compile("[a-z]{2,3}([_-][a-z0-9]{2,8})?");
 
     /** Reads every section; bad values are reported to {@code reader} and replaced by defaults. */
     public static Settings read(ConfigReader reader) {
