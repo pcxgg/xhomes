@@ -127,11 +127,9 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
             send(sender, "unknown-subcommand", "label", label);
             return true;
         }
-        if (!allowed(sub, sender)) {
-            send(sender, "no-permission");
-            return true;
+        if (usable(sub, sender)) {
+            sub.handler().run(sender, label + " " + sub.name(), Arrays.copyOfRange(args, 1, args.length));
         }
-        sub.handler().run(sender, label + " " + sub.name(), Arrays.copyOfRange(args, 1, args.length));
         return true;
     }
 
@@ -141,11 +139,13 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
      */
     void runShort(CommandSender sender, String label, String subcommand, String[] args) {
         Subcommand sub = find(subcommand);
-        if (sub == null || !allowed(sub, sender)) {
+        if (sub == null) {
             send(sender, "no-permission");
             return;
         }
-        sub.handler().run(sender, label, args);
+        if (usable(sub, sender)) {
+            sub.handler().run(sender, label, args);
+        }
     }
 
     /** Completion for a short command: that of {@code /xh <subcommand> args}. Any thread. */
@@ -171,11 +171,28 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
     }
 
     /**
-     * Whether the sender may use (and sees) the subcommand. A subcommand of a feature that is
-     * switched off counts as missing.
+     * Whether the sender sees the subcommand in help and completion. A subcommand of a feature
+     * that is switched off is left out.
      */
     private boolean allowed(Subcommand sub, CommandSender sender) {
         return featureOn(sub) && sender.hasPermission(sub.permission());
+    }
+
+    /**
+     * Whether the sender may run the subcommand now; when not, tells them why: no permission,
+     * or the config.yml switch that turned its feature off.
+     */
+    private boolean usable(Subcommand sub, CommandSender sender) {
+        if (!sender.hasPermission(sub.permission())) {
+            send(sender, "no-permission");
+            return false;
+        }
+        if (!featureOn(sub)) {
+            send(sender, "service-off", "setting", plugin.settings().service().enabled()
+                    ? "service." + switchName(sub) : "service.enabled");
+            return false;
+        }
+        return true;
     }
 
     /** False for a subcommand whose feature is switched off in config.yml; homes cannot be. */
@@ -185,6 +202,15 @@ public final class XHomesCommand implements CommandExecutor, TabCompleter, Async
             case "language" -> plugin.settings().service().languages();
             case "report" -> plugin.settings().service().reports();
             default -> true;
+        };
+    }
+
+    /** The key under {@code service:} in config.yml that switches the subcommand's feature. */
+    private static String switchName(Subcommand sub) {
+        return switch (sub.name()) {
+            case "language" -> "languages";
+            case "report" -> "reports";
+            default -> sub.name();
         };
     }
 

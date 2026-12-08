@@ -36,5 +36,6 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
 - `/xh changelog` for the recent releases, `/xh language download <code>` for a translation of
   the messages, and `/xh report [notes]` for an error report that you read before
   `/xh report confirm` sends it, with passwords, addresses and links stripped from the config.
+  A command whose `service` switch is off is left out of help and says which setting to turn on.
 - Servers sharing one MySQL or MariaDB database hold a player to one home limit between them,
   also when two of them add a home at the same moment.

@@ -70,6 +70,8 @@ service-unsafe: "<red>xHomes <version> has a known problem: <reason>. Update to 
 service-unsafe-unfixed: "<red>xHomes <version> has a known problem: <reason>. There is no fix yet. <gray><url>"
 # The service could not be asked. <error>: why.
 service-unreachable: "<red>The PCX service could not be reached (<error>); try again later."
+# The command's feature is switched off. <setting>: the config.yml switch that is off.
+service-off: "<red>This needs the PCX service, which is switched off in config.yml (<setting>)."
 
 # <version>: the running one.
 changelog-header: "<gold><bold>xHomes</bold> releases</gold> <gray>(this server runs <version>)"

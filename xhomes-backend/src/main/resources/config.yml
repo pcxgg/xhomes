@@ -68,7 +68,7 @@ debug: false
 # console, and players with the xhomes.notify permission are told when they join.
 # More: https://docs.pcx.sh/xhomes/
 service:
-  # Off: xHomes never contacts the service (the commands below say so).
+  # Off: xHomes never contacts the service, and the commands below say they are switched off.
   enabled: true
   # Tell admins about a newer release.
   updates: true

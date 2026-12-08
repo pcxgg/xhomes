@@ -254,6 +254,8 @@ console, and players with `xhomes.notify` are told when they join:
 
 When the service cannot be reached, nothing changes and nothing is shown. Switch it all off with
 `service.enabled: false`, or one part at a time under `service` in `config.yml`.
+A command whose part is switched off is left out of help and completion, and when typed it says
+which setting switched it off.
 
 Two commands use the service only when an admin runs them: `/xh language download <code>`
 fetches a translation, checks it against its SHA-256 and saves it as `messages_<code>.yml` (an

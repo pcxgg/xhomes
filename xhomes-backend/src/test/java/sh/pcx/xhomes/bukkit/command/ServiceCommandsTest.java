@@ -174,14 +174,42 @@ class ServiceCommandsTest extends PluginTestSupport {
     }
 
     @Test
-    void theCommandsAreGoneWhileTheirSwitchIsOff() throws IOException {
+    void aSwitchedOffCommandSaysWhichSwitchAndIsLeftOutOfHelp() throws IOException {
         restartWithConfig(config -> config.replace("  reports: true", "  reports: false")
                 .replace("  languages: true", "  languages: false"));
         consoleLines();
         console("xh report");
         console("xh language download de");
-        assertEquals(List.of("You don't have permission to do that.", "You don't have permission to do that."),
+        assertEquals(List.of(
+                "This needs the PCX service, which is switched off in config.yml (service.reports).",
+                "This needs the PCX service, which is switched off in config.yml (service.languages)."),
                 consoleLines());
         assertTrue(reports.isEmpty());
+
+        console("xh help");
+        String help = String.join("\n", consoleLines());
+        assertFalse(help.contains("report"), help);
+        assertFalse(help.contains("language"), help);
+        assertTrue(help.contains("changelog"), help);
+        List<String> completions = new XHomesCommand(plugin).complete(server.getConsoleSender(), new String[] {""});
+        assertFalse(completions.contains("report"), completions.toString());
+        assertFalse(completions.contains("language"), completions.toString());
+    }
+
+    @Test
+    void withTheServiceOffTheCommandsNameTheMasterSwitch() throws IOException {
+        restartWithConfig(config -> config.replace("  enabled: true\n  # Tell admins", "  enabled: false\n  # Tell admins"));
+        consoleLines();
+        console("xh changelog");
+        assertEquals(List.of("This needs the PCX service, which is switched off in config.yml (service.enabled)."),
+                consoleLines());
+    }
+
+    @Test
+    void withoutPermissionASwitchedOffCommandStillSaysNoPermission() throws IOException {
+        restartWithConfig(config -> config.replace("  reports: true", "  reports: false"));
+        PlayerMock bob = server.addPlayer("Bob");
+        bob.performCommand("xh report");
+        assertEquals("§cYou don't have permission to do that.", bob.nextMessage());
     }
 }
