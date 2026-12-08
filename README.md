@@ -111,7 +111,8 @@ reported in the console).
 | `/xh reload` | `xhomes.reload` | Reloads `config.yml` and the messages |
 
 A home name is up to 32 letters, digits, `-` or `_`, and upper and lower case are the same name.
-`/xh tp` is short for `/xh home`, `/xh del` for `/xh delete` and `/xh homes` for `/xh list`.
+`/xh tp` is short for `/xh home`, `/xh del` and `/xh remove` for `/xh delete`, `/xh homes` for
+`/xh list` and `/xh version` for `/xh info`.
 
 ## Permissions
 
