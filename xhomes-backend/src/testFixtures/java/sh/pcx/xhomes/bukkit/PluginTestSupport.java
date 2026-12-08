@@ -20,7 +20,7 @@ import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 /**
- * A MockBukkit server with xHomes enabled on SQLite in a temporary data folder. The
+ * Test kit: a MockBukkit server with xHomes enabled on SQLite in a temporary data folder. The
  * DataService works for real (storage thread, SQLite file); helpers tick the server while
  * waiting for it. Extend it for every test that needs the whole plugin.
  */

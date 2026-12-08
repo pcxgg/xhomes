@@ -1,4 +1,4 @@
-package sh.pcx.xhomes.bukkit.platform;
+package sh.pcx.xhomes.bukkit.testkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -15,9 +15,14 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import sh.pcx.xhomes.bukkit.platform.Scheduler;
+import sh.pcx.xhomes.bukkit.platform.TaskHandle;
 
-/** The rules of {@link Scheduler}, checked against every implementation. */
-public abstract class SchedulerContractTest {
+/**
+ * Test kit: the rules of {@link Scheduler}, checked against every implementation (the Paper/Folia
+ * one and the Spigot one). Subclasses supply the implementation.
+ */
+public abstract class SchedulerContract {
 
     protected ServerMock server;
     protected Plugin plugin;

@@ -3,6 +3,8 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 plugins {
     id 'java'
     alias(libs.plugins.shadow)
+    // The shared unit-test kit (src/testFixtures): contracts and helpers the tests extend. Test-only.
+    id 'java-test-fixtures'
     // End-to-end tests on real Paper, Folia and Spigot servers; see the plugwright block at the end.
     alias(libs.plugins.plugwright)
 }
@@ -105,14 +107,31 @@ dependencies {
     testRuntimeOnly libs.junit.platform.launcher
     testRuntimeOnly libs.sqlite
     testRuntimeOnly libs.mysql
+
+    // The test kit (src/testFixtures, never shipped): the common module's contracts and the
+    // backend's own (plugin harness, scheduler, descriptor, messages, server-thread guard). It
+    // compiles against what the tests do.
+    testFixturesApi testFixtures(project(':xhomes-common'))
+    testFixturesApi sourceSets.paper.output
+    testFixturesApi libs.paper.api.test
+    testFixturesApi(libs.mockbukkit) {
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'org.jetbrains.kotlinx'
+    }
+    testFixturesApi platform(libs.junit.bom)
+    testFixturesApi libs.junit.jupiter
 }
 
-// The 26.3 test classpath (paper-api, MockBukkit) is Java 25 bytecode, so the tests are
-// compiled for Java 25. The shipped source sets stay on Java 21 (root build.gradle).
+// The 26.3 test classpath (paper-api, MockBukkit) is Java 25 bytecode, so the tests and the test
+// kit are compiled for Java 25. The shipped source sets stay on Java 21 (root build.gradle).
 tasks.named('compileTestJava') {
     options.release = 25
 }
-['testCompileClasspath', 'testRuntimeClasspath'].each { name ->
+tasks.named('compileTestFixturesJava') {
+    options.release = 25
+}
+['testCompileClasspath', 'testRuntimeClasspath', 'testFixturesCompileClasspath',
+ 'testFixturesRuntimeClasspath'].each { name ->
     configurations.named(name) {
         attributes { attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25) }
     }

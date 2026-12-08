@@ -9,10 +9,10 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.Test;
 import sh.pcx.xhomes.bukkit.platform.Scheduler;
-import sh.pcx.xhomes.bukkit.platform.SchedulerContractTest;
+import sh.pcx.xhomes.bukkit.testkit.SchedulerContract;
 
 /** The shared scheduler rules against the Paper/Folia implementation. */
-class PaperSchedulerContractTest extends SchedulerContractTest {
+class PaperSchedulerContractTest extends SchedulerContract {
 
     @Override
     protected Scheduler create(Plugin plugin) {
