@@ -29,8 +29,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      # The test kit (private pcxgg/plugwright-kit) comes with the PLUGWRIGHT_KIT_KEY secret;
+      # without it the build runs with -PskipTestKit (see ci.yml), which builds the same jars.
       - name: Bootstrap pcxgg forks
+        id: forks
         uses: ./.github/actions/bootstrap-forks
+        with:
+          plugwright-kit-key: ${{ secrets.PLUGWRIGHT_KIT_KEY }}
+
+      - name: Gradle arguments
+        id: kit
+        env:
+          KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
+        run: echo "args=$KIT_ARGS" >> "$GITHUB_OUTPUT"
 
       # A tag that does not match the build's version would publish jars named (and reporting)
       # a different version than the release.
@@ -39,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          BUILD_VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          BUILD_VERSION="$(./gradlew -q properties ${{ steps.kit.outputs.args }} | sed -n 's/^version: //p')"
           if [ "$TAG_VERSION" != "$BUILD_VERSION" ]; then
             echo "Tag $GITHUB_REF_NAME does not match the project version $BUILD_VERSION (build.gradle)" >&2
             exit 1
@@ -49,7 +60,7 @@ jobs:
       # `build` runs the test suites before producing the shaded jars, so a tagged release
       # cannot ship with failing tests.
       - name: Build and test
-        run: ./gradlew build
+        run: ./gradlew build ${{ steps.kit.outputs.args }}
 
       # The release body is the matching "## [X.Y.Z]" section of CHANGELOG.md.
       - name: Extract release notes from CHANGELOG

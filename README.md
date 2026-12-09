@@ -302,7 +302,10 @@ bytecode.
 
 The build uses pcxgg forks of MockBukkit and plugwright for Minecraft 26.3, which are not
 published. CI builds them with `.github/actions/bootstrap-forks`; locally, publish them to
-`~/.m2` the same way.
+`~/.m2` the same way. The plugwright test kit comes from a private repository: CI clones it with
+the `PLUGWRIGHT_KIT_KEY` deploy key, and a run without that secret (a pull request from a fork)
+builds with `-PskipTestKit`, which runs the unit tests and builds the jars without the
+end-to-end tasks.
 
 End-to-end tests boot a real server and drive it with bots. They need Node.js and a plugwright
 checkout next to this repository (`../plugwright`):

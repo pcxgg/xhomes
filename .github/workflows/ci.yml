@@ -1,6 +1,10 @@
-# pcxgg forks: the Gradle build resolves the plugwright Gradle plugin 3.1.0-pcx.1 and MockBukkit
-# mockbukkit-v26.3:4.118.0-pcx.1 from mavenLocal (neither is published), so every job runs
-# .github/actions/bootstrap-forks, which builds both before the first Gradle step.
+# pcxgg forks: the Gradle build resolves MockBukkit mockbukkit-v26.3:4.118.0-pcx.1 and the
+# plugwright test kit's Gradle plugin 3.2.0-pcx.1 from mavenLocal (neither is published), so every
+# job runs .github/actions/bootstrap-forks, which builds both before the first Gradle step. The
+# kit lives in the PRIVATE repository pcxgg/plugwright-kit; the action clones it with the
+# read-only deploy key in the PLUGWRIGHT_KIT_KEY secret (an organisation secret). Runs that do
+# not get the secret (pull requests from forks, Dependabot) skip the kit with a notice and build
+# with -PskipTestKit: the unit tests and the jars, without the end-to-end tasks.
 #
 # The plugwright e2e suite (./gradlew :xhomes-backend:plugwrightTest and the Folia and Spigot
 # tasks) is not run here: it needs the plugwright runner checked out next to this repository
@@ -38,12 +42,24 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Bootstrap pcxgg forks
+        id: forks
         uses: ./.github/actions/bootstrap-forks
+        with:
+          plugwright-kit-key: ${{ secrets.PLUGWRIGHT_KIT_KEY }}
 
       # `build` runs every module's JUnit suite (common, and the backend on MockBukkit 26.3 plus
-      # the Spigot text layer) and produces the shaded jars.
+      # the Spigot text layer) and produces the shaded jars. Without the test kit the end-to-end
+      # part of xhomes-backend/build.gradle is left out (-PskipTestKit).
       - name: Build and test
-        run: ./gradlew build
+        env:
+          KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
+        run: ./gradlew build $KIT_ARGS
+
+      # The owner's runs always have the key, so the path a fork's pull request takes would
+      # otherwise never run here: check that the build still configures and plans without the kit.
+      - name: The build without the test kit, as a fork's pull request runs it
+        if: steps.forks.outputs.test-kit == 'true'
+        run: ./gradlew build -PskipTestKit --dry-run
 
       - name: Upload jars
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

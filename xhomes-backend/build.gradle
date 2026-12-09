@@ -1,12 +1,32 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
+// The plugwright test kit (end-to-end tests on real Paper, Folia and Spigot servers; see the end
+// of this file) is built from the private repository pcxgg/plugwright-kit and published to
+// mavenLocal (environment.md in the pcx-plugin skill; in CI, .github/actions/bootstrap-forks).
+// -PskipTestKit leaves it out, for a CI run without the PLUGWRIGHT_KIT_KEY secret: the build
+// then compiles, runs the unit tests and builds the jars, and has no end-to-end tasks.
+buildscript {
+    if (!project.hasProperty('skipTestKit')) {
+        repositories {
+            mavenLocal {
+                content {
+                    includeGroup 'io.github.drownek'
+                    includeGroup 'io.github.drownek.plugwright'
+                }
+            }
+            gradlePluginPortal()
+        }
+        dependencies {
+            classpath libs.plugwright.gradle
+        }
+    }
+}
+
 plugins {
     id 'java'
     alias(libs.plugins.shadow)
     // The shared unit-test kit (src/testFixtures): contracts and helpers the tests extend. Test-only.
     id 'java-test-fixtures'
-    // End-to-end tests on real Paper, Folia and Spigot servers; see the plugwright block at the end.
-    alias(libs.plugins.plugwright)
 }
 
 // The Spigot / Paper / Folia plugin: one jar for all three.
@@ -218,6 +238,13 @@ rootProject.verifyShadedJar(project, [
 
 // ------------------------------------------------------------------ end-to-end tests
 //
+// Everything from here to the end needs the test kit: with -PskipTestKit the script ends here.
+if (project.hasProperty('skipTestKit')) {
+    logger.lifecycle('-PskipTestKit: the plugwright test kit is left out, so there are no end-to-end tasks')
+    return
+}
+apply plugin: 'io.github.drownek.plugwright'
+
 // plugwright boots a real server with the shaded jar and drives it with mineflayer bots. Specs
 // live in src/test/e2e/tests; the runner package is linked from a plugwright checkout next to
 // this repository (../plugwright, the pcxgg fork; see src/test/e2e/package.json). Reports go to

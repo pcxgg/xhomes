@@ -32,10 +32,14 @@ sqlite = "3.54.1.0"
 slf4j = "2.0.20"
 junit = "6.1.3"
 shadow = "9.6.1"
-# pcxgg fork of plugwright (e2e bots on Minecraft 26.3); mavenLocal only (see settings.gradle).
+# pcxgg fork of plugwright (e2e bots on Minecraft 26.3, and the test kit); built from the private
+# pcxgg/plugwright-kit into mavenLocal, and put on the backend's build script classpath unless
+# -PskipTestKit (see xhomes-backend/build.gradle).
 plugwright = "3.2.0-pcx.1"
 
 [libraries]
+# The test kit's Gradle plugin (its plugin marker), for the backend's buildscript classpath.
+plugwright-gradle = { module = "io.github.drownek.plugwright:io.github.drownek.plugwright.gradle.plugin", version.ref = "plugwright" }
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 spigot-api = { module = "org.spigotmc:spigot-api", version.ref = "spigot" }
 adventure-platform-bukkit = { module = "net.kyori:adventure-platform-bukkit", version.ref = "adventure-platform" }
@@ -56,4 +60,3 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
-plugwright = { id = "io.github.drownek.plugwright", version.ref = "plugwright" }

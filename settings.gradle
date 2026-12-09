@@ -1,7 +1,7 @@
-// plugwright 3.1.0-pcx.1 (the pcxgg fork that runs the e2e bots on Minecraft 26.3) is not on
-// the Gradle Plugin Portal. It is resolved from mavenLocal: publish it with
-// `cd ../plugwright/gradle-plugin && ./gradlew publishToMavenLocal`, or let CI build it with
-// .github/actions/bootstrap-forks.
+// The plugwright test kit (3.2.0-pcx.1) is not on the Gradle Plugin Portal: it is built from the
+// private pcxgg/plugwright-kit and published to mavenLocal (environment.md in the pcx-plugin
+// skill; CI builds it with .github/actions/bootstrap-forks), and the backend's build script puts
+// it on its classpath unless -PskipTestKit.
 pluginManagement {
     repositories {
         mavenLocal()
