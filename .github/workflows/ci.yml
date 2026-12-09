@@ -20,6 +20,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      without-test-kit:
+        description: Build as a run without the PLUGWRIGHT_KIT_KEY secret does (a pull request from a fork)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,7 +50,7 @@ jobs:
         id: forks
         uses: ./.github/actions/bootstrap-forks
         with:
-          plugwright-kit-key: ${{ secrets.PLUGWRIGHT_KIT_KEY }}
+          plugwright-kit-key: ${{ !inputs.without-test-kit && secrets.PLUGWRIGHT_KIT_KEY || '' }}
 
       # `build` runs every module's JUnit suite (common, and the backend on MockBukkit 26.3 plus
       # the Spigot text layer) and produces the shaded jars. Without the test kit the end-to-end
