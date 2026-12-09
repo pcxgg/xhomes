@@ -22,6 +22,10 @@ Tick it off for every release, and note anything you skipped in the release note
       `/home` and `/homes` for 2 minutes on Paper, Folia and Spigot), and the same with storage
       on a throwaway MariaDB or MySQL:
       `./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:<port>/<database>`.
+- [ ] Two servers on one database: `./gradlew :xhomes-backend:e2eSharedDb` (a Paper and a Folia
+      server on one throwaway MariaDB, behind a Velocity that only moves the bot): a home set on
+      one is listed and teleports on the other, counts towards the limit there at once, and a
+      delete on one is seen on the other.
 - [ ] Before a release that changes storage, the cache or the save queue: the soak run,
       `./gradlew :xhomes-backend:e2eSoak -Pplugwright.env=local` (30 minutes on Paper). Its report
       (`build/reports/plugwright/kit/local/soak.md`) must say the heap trend is **flat**; a
@@ -36,10 +40,9 @@ Tick it off for every release, and note anything you skipped in the release note
       listing and teleporting to homes on every supported version, but not a restart. On a 1.21.x
       Paper and a 1.21.x Spigot server: a home set before a restart is still there afterwards and
       `/xh home` teleports to it.
-- [ ] **Two servers on one MySQL or MariaDB.** (`e2eLoadMysql` and `plugwrightTestMysql` cover
-      one server on MariaDB.) With two servers on one database and one table prefix, a home set
-      on one counts towards the limit on the other at once and is listed there within the
-      refresh interval, and homes are still there after a restart.
+- [ ] **Two servers on one MySQL or MariaDB, after a restart.** (`e2eSharedDb` covers two servers
+      on one database while they run.) Restart one of them: the homes set on either are still
+      listed on both.
 - [ ] **Short commands next to another homes plugin.** With Essentials (or another plugin that
       has `/home`, `/sethome`, `/delhome` or `/homes`) installed, the console names each taken
       short command once at startup and that plugin keeps it; renaming the short command under

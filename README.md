@@ -354,6 +354,7 @@ On demand, for a release (see [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST
 ./gradlew :xhomes-backend:e2eLoad                              # 25 bots, 2 minutes, Paper/Folia/Spigot
 ./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:<port>/xhomes_e2e
 ./gradlew :xhomes-backend:e2eSoak                              # 30 minutes, heap trend
+./gradlew :xhomes-backend:e2eSharedDb                          # two servers on one MariaDB
 ```
 
 - `e2eMatrix` runs the smoke and homes suites on Paper 1.21.1, 1.21.4, 1.21.11, 26.1.2, 26.2 and
@@ -366,7 +367,13 @@ On demand, for a release (see [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST
   MySQL or MariaDB database you name (use a throwaway one: every bot's home is written there);
   `plugwrightTestMysql` runs the three suites above on it.
 - `e2eSoak` is the load run for 30 minutes, judging whether the heap keeps growing.
-- xHomes has no menus and no proxy module, so there is no menu snapshot, GUI fuzzer or proxy run.
+- `e2eSharedDb` starts a throwaway MariaDB (MariaDB must be installed; the machine's own database
+  is never used), a Paper and a Folia server that both keep their homes in it, and a Velocity in
+  front of them that only moves the bot between the two: a home set on one server is listed and
+  teleports on the other, counts towards the limit there at once, and a home deleted on one is
+  gone on the other within the refresh interval.
+- xHomes has no menus and no proxy module, so there is no menu snapshot, GUI fuzzer or proxy
+  plugin run.
 
 Before a release, go through [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md): it lists the
 end-to-end runs and what is checked by hand (an older server, a MySQL or MariaDB database, a permissions plugin,

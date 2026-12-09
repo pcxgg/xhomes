@@ -265,6 +265,7 @@ apply plugin: 'io.github.drownek.plugwright'
 //   ./gradlew :xhomes-backend:e2eLoadMysql         the same on Paper with storage on MariaDB
 //   ./gradlew :xhomes-backend:e2eSoak              the same for 30 minutes, heap trend after GC
 //   ./gradlew :xhomes-backend:e2eMatrix            smoke and homes suites on every supported server
+//   ./gradlew :xhomes-backend:e2eSharedDb          two servers on one MariaDB, behind a Velocity
 // (see the sections below, and environment.md in the pcx-plugin skill for ports and options).
 // xHomes has no menus, so there is no menu snapshot and no e2eFuzz.
 //
@@ -285,7 +286,9 @@ apply plugin: 'io.github.drownek.plugwright'
 //   +1 / +11   folia    Folia 26.3                     +9   its PCX service port
 //   +2 / +12   spigot   Spigot 26.3                    +18  its PCX service port
 //   +3 / +13   the version matrix (e2eMatrix), one server at a time
-//   +4 to +6 / +14 to +16   free
+//   +4         sharedDb Velocity, in front of          +14  sharedDb's MariaDB
+//   +5 / +15   sharedDb alpha (Paper 26.3) and
+//   +6 / +16   sharedDb beta (Folia 26.3), on one database (e2eSharedDb)
 //   +7 / +17   mysql    Paper 26.3 on MariaDB          +19  its PCX service port
 // The local, folia and spigot ports can still be set one by one:
 //   -Pe2ePort= -Pe2eRconPort= -Pe2eFoliaPort= -Pe2eFoliaRconPort= -Pe2eSpigotPort= -Pe2eSpigotRconPort=
@@ -505,6 +508,88 @@ plugwright.matrices { m ->
         description = info[1]
         dependsOn info[0]
     }
+}
+
+// ------------------------------------------------------------------ two servers, one database
+//
+// ./gradlew :xhomes-backend:e2eSharedDb runs tests/on-demand/shared-db.spec.ts on the sharedDb
+// environment: a throwaway MariaDB that plugwright starts on +14 (never the machine's own
+// database), two backends that keep their homes in it under the same table prefix, alpha
+// (Paper 26.3, +5/+15) and beta (Folia 26.3, +6/+16), and a plain Velocity on +4 in front of
+// them. Beta re-reads the database every 2 seconds (storage.refresh-interval-seconds), alpha
+// only every hour, so that during a run alpha's cache never catches up by itself: what alpha
+// gets right about the other server's homes, it gets from the database at once. xHomes has no
+// proxy module: Velocity carries no xHomes jar and is there only so that one bot can move from
+// one server to the other, as players do on a network. It is pinned like the servers. The two
+// backends look for the PCX service on port 1, where nothing listens.
+def velocityVersion = '4.3.1'
+def velocityBuild = 45
+def velocitySha256 = '0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75'
+def sharedDbPort = e2eBlock + 14
+// The bundled config with storage on the environment's MariaDB (database, user and password
+// "plugwright"); fails when a line it replaces is gone from the file.
+def sharedDbConfig = { int refreshSeconds ->
+    def text = e2eConfig.get()
+    ['type: "sqlite"'                : 'type: "mysql"',
+     'refresh-interval-seconds: 30'  : "refresh-interval-seconds: ${refreshSeconds}",
+     'host: "localhost"'             : 'host: "127.0.0.1"',
+     'port: 3306'                    : "port: ${sharedDbPort}",
+     'database: "minecraft"'         : 'database: "plugwright"',
+     'username: "root"'              : 'username: "plugwright"',
+     'password: ""'                  : 'password: "plugwright"'].each { from, to ->
+        if (!text.contains(from)) {
+            throw new GradleException("sharedDb e2e config: '${from}' is no longer in src/main/resources/config.yml")
+        }
+        text = text.replaceFirst(java.util.regex.Pattern.quote(from), java.util.regex.Matcher.quoteReplacement(to.toString()))
+    }
+    text
+}
+plugwright.environments { envs ->
+    envs.create('sharedDb', me.drownek.plugwright.local.ProxyMode.INSTANCE) { spec ->
+        spec.includeInMatrix.set(false)
+        spec.proxyType.set('velocity')
+        spec.proxyVersion.set(velocityVersion)
+        spec.proxyBuild.set(velocityBuild)
+        spec.proxySha256.set(velocitySha256)
+        spec.port.set(e2eBlock + 4)
+        spec.minecraftVersion.set(minecraftVersion)
+        spec.database { db -> db.mariadb(); db.port.set(sharedDbPort) }
+        spec.backend('alpha') { b ->
+            b.serverBuild.set(paperBuild)
+            b.serverSha256.set(paperSha256)
+            b.port.set(e2eBlock + 5)
+            b.rconPort.set(e2eBlock + 15)
+            b.jvmArgs.set(e2eJvmArgs(1))
+            b.installKitHelper.set(true)
+            b.writeFiles { files ->
+                stageE2eFiles(files)
+                files.file('plugins/xHomes/config.yml', sharedDbConfig(3600))
+            }
+        }
+        spec.backend('beta') { b ->
+            b.platform.set('folia')
+            b.serverBuild.set(foliaBuild)
+            b.serverSha256.set(foliaSha256)
+            b.port.set(e2eBlock + 6)
+            b.rconPort.set(e2eBlock + 16)
+            b.jvmArgs.set(e2eJvmArgs(1))
+            b.writeFiles { files ->
+                stageE2eFiles(files)
+                files.file('plugins/xHomes/config.yml', sharedDbConfig(2))
+            }
+        }
+    }
+}
+plugwright.matrices { m ->
+    m.register('sharedDb') { matrix ->
+        matrix.environments.add('sharedDb')
+        matrix.testFiles.set('shared-db')
+    }
+}
+tasks.register('e2eSharedDb') {
+    group = 'verification'
+    description = 'Two servers (Paper and Folia) on one MariaDB: homes, the limit and deletes seen on both'
+    dependsOn 'plugwrightMatrixSharedDb'
 }
 
 // ------------------------------------------------------------------ version matrix
