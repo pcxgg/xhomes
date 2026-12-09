@@ -321,10 +321,12 @@ BuildTools by build number and SHA-256, and the Spigot revision it builds. The S
 BuildTools produces has no SHA-256 of its own, because BuildTools does not build it byte for byte
 the same each time. A jar passed with `-PspigotJar` is checked only when you also pass
 `-PspigotJarSha256=<hex>`; without it the run warns and uses the jar unchecked.
-`-PtestFiles=<spec>` picks a single spec; ports are set with `-Pe2ePort`, `-Pe2eFoliaPort`,
-`-Pe2eSpigotPort` and the matching `...RconPort` and `...ServicePort` properties (the port each
-server looks for the PCX service on; nothing listens there except a stand-in while
-`service.spec.ts` runs, so the servers never reach `api.pcx.sh`). CI runs the unit tests only.
+`-PtestFiles=<spec>` picks a single spec. Every server uses a port in 25630-25649;
+`-Pe2eBlock=<base>` moves all of them by the same amount (to run a second checkout beside this
+one), and `-Pe2ePort`, `-Pe2eFoliaPort`, `-Pe2eSpigotPort` with the matching `...RconPort` and
+`...ServicePort` properties set one server's (the service port is where the server looks for the
+PCX service; nothing listens there except a stand-in while `service.spec.ts` runs, so the
+servers never reach `api.pcx.sh`). CI runs the unit tests only.
 
 What the end-to-end suites cover, with the plugwright test kit on every server (any error or
 stack trace in the server log that names xHomes fails the test that was running):
@@ -347,7 +349,7 @@ On demand, for a release (see [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST
     -Pspigot1211Jar=... -Pspigot1214Jar=... -Pspigot12111Jar=... \
     -Pspigot2612Jar=... -Pspigot262Jar=... -PspigotJar=...   # smoke and homes on 17 servers
 ./gradlew :xhomes-backend:e2eLoad                              # 25 bots, 2 minutes, Paper/Folia/Spigot
-./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:3306/xhomes_e2e
+./gradlew :xhomes-backend:e2eLoadMysql -Pe2eMysqlUrl=mysql://user:password@127.0.0.1:<port>/xhomes_e2e
 ./gradlew :xhomes-backend:e2eSoak                              # 30 minutes, heap trend
 ```
 

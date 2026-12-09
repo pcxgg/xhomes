@@ -251,13 +251,22 @@ rootProject.verifyShadedJar(project, [
 //                     (a mismatch stops the run). Without it the jar is used unchecked, with a
 //                     warning, and whatever it is it is never taken for build 4665: it is
 //                     marked with its own SHA-256.
-// The ports are this plugin's own block (see the port registry in the pcx-plugin skill) and
-// can be moved so several checkouts run at once:
+// Every port is in this plugin's block of twenty, 25630-25649 (the port registry in the
+// pcx-plugin skill, references/environment.md). -Pe2eBlock=<base> moves all of them at once, so
+// a second checkout runs beside this one; RCON is always the game port + 10:
+//   +0 / +10   local    Paper 26.3                     +8   its PCX service port
+//   +1 / +11   folia    Folia 26.3                     +9   its PCX service port
+//   +2 / +12   spigot   Spigot 26.3                    +18  its PCX service port
+//   +3 / +13   the version matrix (e2eMatrix), one server at a time
+//   +4 to +6 / +14 to +16   free
+//   +7 / +17   mysql    Paper 26.3 on MariaDB          +19  its PCX service port
+// The local, folia and spigot ports can still be set one by one:
 //   -Pe2ePort= -Pe2eRconPort= -Pe2eFoliaPort= -Pe2eFoliaRconPort= -Pe2eSpigotPort= -Pe2eSpigotRconPort=
 //   -Pe2eServicePort= -Pe2eFoliaServicePort= -Pe2eSpigotServicePort=
 // The service ports are where each server looks for the PCX service (xhomes.service.url).
 // Nothing listens there, so the servers run with the service unreachable and never reach
-// api.pcx.sh; service.spec.ts answers on that port with a stand-in while it runs.
+// api.pcx.sh; service.spec.ts answers on that port with a stand-in while it runs. The matrix
+// rows, which never run service.spec.ts, look for it on port 1, where nothing listens either.
 def minecraftVersion = '26.3'
 def paperBuild = 273
 def paperSha256 = '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364'
@@ -268,15 +277,17 @@ def foliaSha256 = 'a49e498c4973edbd1aaac2ca72da72e06ad8d423842f6a9595fab60e33f07
 def spigotBuild = '4665'
 def buildToolsBuild = 201
 def buildToolsSha256 = '81ed06f5ce5fb705b558bf9b3cc2c5c53cdd9742406c5338c452faa13a1e1c24'
-def e2ePort = (findProperty('e2ePort') ?: '25630') as int
-def e2eRconPort = (findProperty('e2eRconPort') ?: '25640') as int
-def foliaPort = (findProperty('e2eFoliaPort') ?: '25631') as int
-def foliaRconPort = (findProperty('e2eFoliaRconPort') ?: '25641') as int
-def spigotPort = (findProperty('e2eSpigotPort') ?: '25632') as int
-def spigotRconPort = (findProperty('e2eSpigotRconPort') ?: '25642') as int
-def servicePort = (findProperty('e2eServicePort') ?: '25635') as int
-def foliaServicePort = (findProperty('e2eFoliaServicePort') ?: '25636') as int
-def spigotServicePort = (findProperty('e2eSpigotServicePort') ?: '25637') as int
+def e2eBlock = (findProperty('e2eBlock') ?: '25630') as int
+def blockPort = { String property, int offset -> (findProperty(property) ?: e2eBlock + offset) as int }
+def e2ePort = blockPort('e2ePort', 0)
+def e2eRconPort = blockPort('e2eRconPort', 10)
+def foliaPort = blockPort('e2eFoliaPort', 1)
+def foliaRconPort = blockPort('e2eFoliaRconPort', 11)
+def spigotPort = blockPort('e2eSpigotPort', 2)
+def spigotRconPort = blockPort('e2eSpigotRconPort', 12)
+def servicePort = blockPort('e2eServicePort', 8)
+def foliaServicePort = blockPort('e2eFoliaServicePort', 9)
+def spigotServicePort = blockPort('e2eSpigotServicePort', 18)
 
 def e2eHelperJar = tasks.register('e2eHelperJar', Jar) {
     archiveFileName = 'XHomesE2E.jar'
@@ -388,13 +399,12 @@ plugwright {
 //                 <seconds>); a run of 30 minutes or more judges the heap trend after GC (growing
 //                 fails it, flat passes), a shorter run reports it INCONCLUSIVE
 //
-// The mysql environment (Paper 26.3 on this block's +4/+14) runs with storage.type "mysql" on
+// The mysql environment (Paper 26.3 on this block's +7/+17) runs with storage.type "mysql" on
 // the database named by -Pe2eMysqlUrl=mysql://user:password@host:port/database (or the
 // XHOMES_TEST_MYSQL_URL environment variable, as for the storage contract tests). Start a
 // throwaway MariaDB or MySQL for it, never a database that holds anything: the run writes homes
 // for every bot into the xhomes_ tables there. ./gradlew :xhomes-backend:plugwrightTestMysql runs
 // the whole suite on it too.
-def e2eBlock = (findProperty('e2eBlock') ?: '25630') as int
 def mysqlUrl = (findProperty('e2eMysqlUrl') ?: System.getenv('XHOMES_TEST_MYSQL_URL'))?.toString()
 def mysqlMissing = 'The mysql e2e environment needs a database: pass -Pe2eMysqlUrl=mysql://user:password@host:port/database ' +
     '(a throwaway one), or set XHOMES_TEST_MYSQL_URL'
@@ -437,9 +447,9 @@ plugwright.environments { envs ->
         spec.serverSha256.set(paperSha256)
         spec.includeInMatrix.set(false)
         spec.acceptEula.set(true)
-        spec.port.set(e2eBlock + 4)
-        spec.rconPort.set(e2eBlock + 14)
-        spec.jvmArgs.set(e2eJvmArgs(e2eBlock + 8))
+        spec.port.set(e2eBlock + 7)
+        spec.rconPort.set(e2eBlock + 17)
+        spec.jvmArgs.set(e2eJvmArgs(e2eBlock + 19))
         spec.writeFiles { files ->
             stageE2eFiles(files)
             files.file('plugins/xHomes/config.yml', e2eMysqlConfig())
@@ -550,7 +560,7 @@ plugwright.environments { envs ->
             spec.acceptEula.set(true)
             spec.port.set(e2eBlock + 3)
             spec.rconPort.set(e2eBlock + 13)
-            spec.jvmArgs.set(e2eJvmArgs(e2eBlock + 9))
+            spec.jvmArgs.set(e2eJvmArgs(1))
             spec.writeFiles { files -> stageE2eFiles(files) }
             spec.installKitHelper.set(true)
             spec.startTimeoutSeconds.set(300)
