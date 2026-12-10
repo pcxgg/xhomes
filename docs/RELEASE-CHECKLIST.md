@@ -69,7 +69,8 @@ Tick it off for every release, and note anything you skipped in the release note
       reach the real service.)
 - [ ] **bStats.** The server shows up on https://bstats.org/plugin/bukkit/xHomes/35962 within
       an hour of starting (`BSTATS_ID` is 35962).
-- [ ] **GitHub.** On the first push the CI workflow and the bootstrap-forks action go green. On
+- [ ] **GitHub.** On the first push the CI workflow goes green, both jobs (with the repo.pcx.sh token, and
+      `build-without-kit`). On
       the first tag the release workflow checks the tag against the version, takes the notes from
       `CHANGELOG.md` and attaches every jar.
 

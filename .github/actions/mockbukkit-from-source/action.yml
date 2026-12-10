@@ -1,135 +1,38 @@
-name: Bootstrap pcxgg forks
+name: MockBukkit 26.3 from source
 description: >-
-  Installs into ~/.m2 the pcxgg forks that the Gradle build resolves from mavenLocal:
-  MockBukkit for Minecraft 26.3 (org.mockbukkit.mockbukkit:mockbukkit-v26.3:4.118.0-pcx.1,
-  from the public github.com/pcxgg/MockBukkit) and the plugwright test kit's Gradle plugin
-  (io.github.drownek.plugwright:3.2.0-pcx.1, from the PRIVATE github.com/pcxgg/plugwright-kit,
-  cloned over SSH with a read-only deploy key). Neither is published to a public repository, so
-  a clean runner has to build them. MockBukkit is cached per commit; the test kit never is (any
-  run can restore a cache entry of this repository, a fork's pull request included, and ask for
-  any key), and the workflows keep setup-gradle read-only in a job that has the kit
-  (.github/scripts/check_caches.py).
-  Without the key (a pull request from a fork, Dependabot) the test kit is not built: the
-  output test-kit is 'false' and the build must then run with -PskipTestKit, which leaves the
-  end-to-end tasks out and builds and tests everything else.
-  Run it after the job's own setup-java step: the workflow's JDK is restored when it finishes.
+  For a run WITHOUT the repo.pcx.sh token only (a pull request from a fork, Dependabot): installs
+  into ~/.m2 the pcxgg MockBukkit fork for Minecraft 26.3
+  (org.mockbukkit.mockbukkit:mockbukkit-v26.3:4.118.0-pcx.1), built from the PUBLIC
+  github.com/pcxgg/MockBukkit over HTTPS, which settings.gradle then takes from mavenLocal so the
+  backend's unit tests still run. A run with the token never uses this action: it gets MockBukkit,
+  and the rest of the test kit, from repo.pcx.sh/private. Cached per commit (public code only; the
+  private plugwright kit is never in ~/.m2 and never cached, see .github/scripts/check_caches.py).
+  Run it after the job's setup-java step (MockBukkit compiles against paper-api 26.3: JDK 25).
 
 inputs:
-  plugwright-kit-key:
-    description: >-
-      The private key of the read-only deploy key on pcxgg/plugwright-kit (the secret
-      PLUGWRIGHT_KIT_KEY, passed in by the workflow). Empty skips the test kit.
-    required: false
-    default: ''
-  plugwright-ref:
-    # Must be a commit whose version.txt is the version gradle/libs.versions.toml asks for.
-    description: Commit of pcxgg/plugwright-kit (branch pcx/test-kit) to build; its version.txt is 3.2.0-pcx.1
-    required: false
-    default: 7413f3304da9c6152a7aa1945ee48d7d931324b9
   mockbukkit-ref:
-    description: Commit of pcxgg/MockBukkit (branch minecraft/v26.3) to build; empty skips it
+    description: Commit of pcxgg/MockBukkit (branch minecraft/v26.3) to build; its version is 4.118.0-pcx.1
     required: false
-    # The backend's unit tests run on MockBukkit 26.3, so the build needs it by default.
     default: 6ee205b8c35a56d76496975217e2f227cf2be1dc
-
-outputs:
-  test-kit:
-    description: "'true' when the plugwright test kit is in ~/.m2, 'false' when it was skipped (no key)"
-    value: ${{ steps.kit.outputs.available }}
 
 runs:
   using: composite
   steps:
-    - name: Remember the workflow's JDK
-      shell: bash
-      run: |
-        echo "BOOTSTRAP_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-
-    # The key itself never reaches a command line or the log: it is only tested for being empty.
-    - name: Check for the test kit's deploy key
-      id: kit
-      shell: bash
-      env:
-        KIT_KEY: ${{ inputs.plugwright-kit-key }}
-      run: |
-        if [ -n "$KIT_KEY" ]; then
-          echo "available=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "available=false" >> "$GITHUB_OUTPUT"
-          echo "::notice title=plugwright test kit skipped::PLUGWRIGHT_KIT_KEY is not available to this run (a pull request from a fork, or Dependabot), so the private test kit (pcxgg/plugwright-kit) is not built. The build runs with -PskipTestKit: unit tests and jars only, no end-to-end tasks."
-        fi
-
     - name: Restore MockBukkit
       id: mockbukkit-cache
-      if: inputs.mockbukkit-ref != ''
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository/org/mockbukkit
         key: pcx-mockbukkit-${{ runner.os }}-${{ inputs.mockbukkit-ref }}
 
-    # The plugwright Gradle plugin builds with a Java 17 toolchain (Gradle 8.13 wrapper), so
-    # a JDK 17 has to be installed for Gradle's toolchain detection to find.
-    - name: Set up JDK 17 for the plugwright toolchain
-      if: steps.kit.outputs.available == 'true'
-      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-      with:
-        distribution: temurin
-        java-version: 17
-
-    # github.com's published SSH host key (https://api.github.com/meta, ssh_keys), pinned so the
-    # clone cannot be answered by anyone else. The key file is mode 600 and removed by the
-    # always() step below.
-    - name: Write the deploy key
-      if: steps.kit.outputs.available == 'true'
-      shell: bash
-      env:
-        KIT_KEY: ${{ inputs.plugwright-kit-key }}
-      run: |
-        set -euo pipefail
-        dir="$RUNNER_TEMP/pcx-kit-ssh"
-        mkdir -p "$dir"
-        chmod 700 "$dir"
-        (umask 077 && printf '%s\n' "$KIT_KEY" > "$dir/key")
-        chmod 600 "$dir/key"
-        echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/known_hosts"
-
-    - name: Publish the plugwright test kit's Gradle plugin to mavenLocal
-      if: steps.kit.outputs.available == 'true'
-      shell: bash
-      env:
-        PLUGWRIGHT_REF: ${{ inputs.plugwright-ref }}
-      run: |
-        set -euo pipefail
-        ssh_dir="$RUNNER_TEMP/pcx-kit-ssh"
-        export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
-        dir="$RUNNER_TEMP/pcx-forks/plugwright-kit"
-        git init --quiet "$dir"
-        git -C "$dir" remote add origin git@github.com:pcxgg/plugwright-kit.git
-        retry="$GITHUB_ACTION_PATH/../../scripts/retry.sh"
-        bash "$retry" git -C "$dir" fetch --quiet --depth 1 origin "$PLUGWRIGHT_REF"
-        git -C "$dir" checkout --quiet FETCH_HEAD
-        echo "plugwright-kit $(git -C "$dir" rev-parse HEAD), version $(cat "$dir/version.txt")"
-        cd "$dir/gradle-plugin"
-        # Its dependencies come from Maven Central, which sometimes answers 429: retried with backoff.
-        bash "$retry" ./gradlew --no-daemon --quiet publishToMavenLocal
-        ls ~/.m2/repository/io/github/drownek/plugwright
-
-    - name: Remove the deploy key
-      if: always()
-      shell: bash
-      run: |
-        rm -rf "$RUNNER_TEMP/pcx-kit-ssh"
-
-    # MockBukkit compiles against paper-api 26.3, which needs the workflow's JDK 25.
     - name: Publish MockBukkit 26.3 to mavenLocal
-      if: inputs.mockbukkit-ref != '' && steps.mockbukkit-cache.outputs.cache-hit != 'true'
+      if: steps.mockbukkit-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
-        JAVA_HOME: ${{ env.BOOTSTRAP_JAVA_HOME }}
         MOCKBUKKIT_REF: ${{ inputs.mockbukkit-ref }}
       run: |
         set -euo pipefail
-        dir="$RUNNER_TEMP/pcx-forks/MockBukkit"
+        dir="$RUNNER_TEMP/mockbukkit"
         # Every network step is retried with backoff on a network error (Maven Central's 429).
         retry="$GITHUB_ACTION_PATH/../../scripts/retry.sh"
         bash "$retry" bash -c 'rm -rf "$1" && git clone --quiet --filter=blob:none https://github.com/pcxgg/MockBukkit "$1"' clone "$dir"
@@ -137,9 +40,3 @@ runs:
         cd "$dir"
         bash "$retry" ./gradlew --no-daemon --quiet publishToMavenLocal
         ls ~/.m2/repository/org/mockbukkit/mockbukkit/mockbukkit-v26.3
-
-    - name: Restore the workflow's JDK
-      shell: bash
-      run: |
-        echo "JAVA_HOME=$BOOTSTRAP_JAVA_HOME" >> "$GITHUB_ENV"
-        echo "$BOOTSTRAP_JAVA_HOME/bin" >> "$GITHUB_PATH"

@@ -1,20 +1,26 @@
-# pcxgg forks: the Gradle build resolves MockBukkit mockbukkit-v26.3:4.118.0-pcx.1 and the
-# plugwright test kit's Gradle plugin 3.2.0-pcx.1 from mavenLocal (neither is published), so every
-# job runs .github/actions/bootstrap-forks, which builds both before the first Gradle step. The
-# kit lives in the PRIVATE repository pcxgg/plugwright-kit; the action clones it with the
-# read-only deploy key in the PLUGWRIGHT_KIT_KEY secret (an organisation secret). Runs that do
+# The private test kit (the plugwright Gradle plugin 3.2.0-pcx.1, the MockBukkit fork
+# mockbukkit-v26.3:4.118.0-pcx.1 and the e2e runner's npm tarball) comes from
+# https://repo.pcx.sh/private with the read token in the PCX_REPO_TOKEN secret, and with the token
+# Maven Central and the Gradle Plugin Portal are reached through repo.pcx.sh's caches of them
+# (settings.gradle). Nothing is cloned over SSH and nothing of the kit is built here. Runs that do
 # not get the secret (pull requests from forks, Dependabot) skip the kit with a notice and build
-# with -PskipTestKit: the unit tests and the jars, without the end-to-end tasks.
+# with -PskipTestKit against Maven Central and the Portal directly: the unit tests (on MockBukkit
+# built from the public pcxgg/MockBukkit, .github/actions/mockbukkit-from-source) and the jars,
+# without the end-to-end tasks.
+#
+# The token reaches Gradle only as the environment variable PCX_REPO_TOKEN of the steps that need
+# it (never a command-line argument), Gradle runs without --info/--debug there, and GitHub masks
+# the secret in the log; .github/scripts/check_caches.py checks all three.
 #
 # Caches: any run can restore a cache entry written on the default branch, a fork's pull request
-# included, so no job that has the kit ever saves one (.github/scripts/check_caches.py checks the
+# included, so no job that has the token ever saves one (.github/scripts/check_caches.py checks the
 # workflows, and the last step of each job checks what would be saved). The job `build-without-kit`
-# never sees the key: it proves the path a fork's pull request takes on every run and, on the
+# never sees the token: it proves the path a fork's pull request takes on every run and, on the
 # default branch, is the one job that writes the Gradle cache, kit-free, that `build` restores.
 #
 # The plugwright e2e suite (./gradlew :xhomes-backend:plugwrightTest and the Folia and Spigot
-# tasks) is not run here: it needs the plugwright runner checked out next to this repository
-# and boots real servers. Run it locally before a release.
+# tasks) boots real servers and is not run here; `build` compiles its specs against the kit's
+# runner. Run the suite locally before a release.
 #
 # Every action is pinned to a full commit SHA with its version in a comment; Dependabot keeps
 # both up to date.
@@ -28,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       without-test-kit:
-        description: Build as a run without the PLUGWRIGHT_KIT_KEY secret does (a pull request from a fork)
+        description: Build as a run without the PCX_REPO_TOKEN secret does (a pull request from a fork)
         type: boolean
         default: false
 
@@ -57,13 +63,19 @@ jobs:
           bash .github/scripts/cache_report.sh --self-test
           bash .github/scripts/retry.sh --self-test
 
-      # Decided before setup-gradle: a job with the kit never saves the Gradle cache.
-      - name: Does this run have the test kit's key?
+      # Decided before setup-gradle: a job with the kit never saves the Gradle cache. The token is
+      # only tested for being empty.
+      - name: Does this run have the repo.pcx.sh token?
         id: kit
         env:
-          KIT_KEY: ${{ !inputs.without-test-kit && secrets.PLUGWRIGHT_KIT_KEY || '' }}
+          PCX_REPO_TOKEN: ${{ !inputs.without-test-kit && secrets.PCX_REPO_TOKEN || '' }}
         run: |
-          if [ -n "$KIT_KEY" ]; then echo "kit=true" >> "$GITHUB_OUTPUT"; else echo "kit=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$PCX_REPO_TOKEN" ]; then
+            echo "kit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "kit=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=plugwright test kit skipped::PCX_REPO_TOKEN is not available to this run (a pull request from a fork, or Dependabot), so the private test kit is not fetched from repo.pcx.sh. The build runs with -PskipTestKit: unit tests and jars only, no end-to-end tasks."
+          fi
 
       - name: Set up Java 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -71,28 +83,39 @@ jobs:
           distribution: temurin
           java-version: 25
 
-      # A job with the kit leaves its plugin jar, instrumented, in ~/.gradle. So such a job
-      # restores the Gradle cache but never saves it; build-without-kit writes it.
+      # A job with the kit has its jars (and the plugin's, instrumented) in ~/.gradle. So such a
+      # job restores the Gradle cache but never saves it; build-without-kit writes it.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ steps.kit.outputs.kit == 'true' || github.ref_name != github.event.repository.default_branch }}
 
-      - name: Bootstrap pcxgg forks
-        id: forks
-        uses: ./.github/actions/bootstrap-forks
-        with:
-          plugwright-kit-key: ${{ !inputs.without-test-kit && secrets.PLUGWRIGHT_KIT_KEY || '' }}
+      - name: MockBukkit 26.3 from the public fork (no token)
+        if: steps.kit.outputs.kit != 'true'
+        uses: ./.github/actions/mockbukkit-from-source
 
       # `build` runs every module's JUnit suite (common, and the backend on MockBukkit 26.3 plus
-      # the Spigot text layer) and produces the shaded jars. Without the test kit the end-to-end
-      # part of xhomes-backend/build.gradle is left out (-PskipTestKit). Maven Central sometimes
-      # answers 429 Too Many Requests: retry.sh runs the build again, with backoff, after a network
-      # error only (a failing test fails at once).
+      # the Spigot text layer) and produces the shaded jars. Without the token the end-to-end part
+      # of xhomes-backend/build.gradle is left out (-PskipTestKit). Maven Central sometimes answers
+      # 429 Too Many Requests (and repo.pcx.sh then 503): retry.sh runs the build again, with
+      # backoff, after a network error only (a failing test fails at once).
       - name: Build and test
         env:
-          KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
+          PCX_REPO_USER: github-actions
+          PCX_REPO_TOKEN: ${{ steps.kit.outputs.kit == 'true' && secrets.PCX_REPO_TOKEN || '' }}
+          KIT_ARGS: ${{ steps.kit.outputs.kit != 'true' && '-PskipTestKit' || '' }}
         run: bash .github/scripts/retry.sh ./gradlew build $KIT_ARGS
+
+      # The e2e specs, type-checked against the runner from repo.pcx.sh/private (the tarball
+      # prepareE2eRunner fetches and checks, installed by npm from package-lock.json). Its public
+      # GitHub dependencies come over HTTPS; SSH is switched off to prove it.
+      - name: Compile the e2e specs against the kit's runner
+        if: steps.kit.outputs.kit == 'true'
+        env:
+          PCX_REPO_USER: github-actions
+          PCX_REPO_TOKEN: ${{ secrets.PCX_REPO_TOKEN }}
+          GIT_SSH_COMMAND: 'false'
+        run: bash .github/scripts/retry.sh ./gradlew :xhomes-backend:plugwrightCompileTests
 
       - name: Upload jars
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -104,8 +127,8 @@ jobs:
           retention-days: 7
 
       # What this job's caches save, by path (never their content): setup-gradle saves nothing in a
-      # job with the kit, and the MockBukkit cache is org/mockbukkit only. A job that does save the
-      # Gradle cache must have nothing of the kit in ~/.gradle or ~/.m2.
+      # job with the kit, and the MockBukkit cache (a job without the token) is org/mockbukkit only.
+      # A job that does save the Gradle cache must have nothing of the kit in ~/.gradle.
       - name: What the caches save
         if: always()
         env:
@@ -113,7 +136,7 @@ jobs:
           GRADLE_SAVES: ${{ !(steps.kit.outputs.kit == 'true' || github.ref_name != github.event.repository.default_branch) }}
         run: bash .github/scripts/cache_report.sh
 
-  # Never sees the key: the build a fork's pull request (or Dependabot) gets, on every run, and on
+  # Never sees the token: the build a fork's pull request (or Dependabot) gets, on every run, and on
   # the default branch the job that keeps a kit-free Gradle cache warm for `build`.
   build-without-kit:
     runs-on: ubuntu-latest
@@ -133,9 +156,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
 
-      - name: Bootstrap pcxgg forks
-        id: forks
-        uses: ./.github/actions/bootstrap-forks
+      - name: MockBukkit 26.3 from the public fork
+        uses: ./.github/actions/mockbukkit-from-source
 
       - name: Build and test without the test kit
         run: bash .github/scripts/retry.sh ./gradlew build -PskipTestKit
@@ -143,6 +165,6 @@ jobs:
       - name: What the caches save
         if: always()
         env:
-          KIT: ${{ steps.forks.outputs.test-kit }}
+          KIT: 'false'
           GRADLE_SAVES: ${{ github.ref_name == github.event.repository.default_branch }}
         run: bash .github/scripts/cache_report.sh

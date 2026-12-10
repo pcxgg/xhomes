@@ -1,11 +1,11 @@
 version: 2
 updates:
-  # Actions in .github/workflows/*.yml and the bootstrap-forks composite action. Every action is
+  # Actions in .github/workflows/*.yml and the mockbukkit-from-source composite action. Every action is
   # pinned to a commit SHA with the version in a comment; Dependabot updates both.
   - package-ecosystem: github-actions
     directories:
       - "/"
-      - "/.github/actions/bootstrap-forks"
+      - "/.github/actions/mockbukkit-from-source"
     schedule:
       interval: weekly
 
@@ -37,13 +37,17 @@ updates:
           - patch
 
   # The end-to-end suite's npm packages (TypeScript, @types/node, rimraf). The plugwright runner is
-  # linked from a checkout by path and is not Dependabot's to move.
+  # the private kit's tarball from repo.pcx.sh (xhomes-backend/build.gradle, prepareE2eRunner), and
+  # its forked dependencies are pinned by commit in package.json's overrides: not Dependabot's to move.
   - package-ecosystem: npm
     directory: "/xhomes-backend/src/test/e2e"
     schedule:
       interval: weekly
     ignore:
       - dependency-name: "@plugwright/runner"
+      - dependency-name: "minecraft-data"
+      - dependency-name: "minecraft-protocol"
+      - dependency-name: "prismarine-chunk"
     groups:
       e2e-tooling:
         patterns:

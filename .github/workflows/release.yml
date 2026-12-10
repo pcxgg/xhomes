@@ -21,12 +21,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Decided before setup-gradle: a job with the kit never saves the Gradle cache (see ci.yml).
-      - name: Does this run have the test kit's key?
+      # The token is only tested for being empty.
+      - name: Does this run have the repo.pcx.sh token?
         id: kit
         env:
-          KIT_KEY: ${{ secrets.PLUGWRIGHT_KIT_KEY }}
+          PCX_REPO_TOKEN: ${{ secrets.PCX_REPO_TOKEN }}
         run: |
-          if [ -n "$KIT_KEY" ]; then echo "kit=true" >> "$GITHUB_OUTPUT"; else echo "kit=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$PCX_REPO_TOKEN" ]; then echo "kit=true" >> "$GITHUB_OUTPUT"; else echo "kit=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: Set up Java 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -39,24 +40,26 @@ jobs:
         with:
           cache-read-only: ${{ steps.kit.outputs.kit == 'true' || github.ref_name != github.event.repository.default_branch }}
 
-      # The test kit (private pcxgg/plugwright-kit) comes with the PLUGWRIGHT_KIT_KEY secret;
-      # without it the build runs with -PskipTestKit (see ci.yml), which builds the same jars.
-      - name: Bootstrap pcxgg forks
-        id: forks
-        uses: ./.github/actions/bootstrap-forks
-        with:
-          plugwright-kit-key: ${{ secrets.PLUGWRIGHT_KIT_KEY }}
+      # The test kit comes from repo.pcx.sh/private with the PCX_REPO_TOKEN secret (settings.gradle);
+      # without it MockBukkit is built from the public fork and the build runs with -PskipTestKit
+      # (see ci.yml), which builds the same jars.
+      - name: MockBukkit 26.3 from the public fork (no token)
+        if: steps.kit.outputs.kit != 'true'
+        uses: ./.github/actions/mockbukkit-from-source
 
       - name: Gradle arguments
         id: gradle
         env:
-          KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
+          KIT_ARGS: ${{ steps.kit.outputs.kit != 'true' && '-PskipTestKit' || '' }}
         run: echo "args=$KIT_ARGS" >> "$GITHUB_OUTPUT"
 
       # A tag that does not match the build's version would publish jars named (and reporting)
       # a different version than the release.
       - name: Check the tag against the project version
         id: version
+        env:
+          PCX_REPO_USER: github-actions
+          PCX_REPO_TOKEN: ${{ steps.kit.outputs.kit == 'true' && secrets.PCX_REPO_TOKEN || '' }}
         run: |
           set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -71,6 +74,9 @@ jobs:
       # cannot ship with failing tests.
       - name: Build and test
         # Run again, with backoff, after a network error only (Maven Central's 429): see retry.sh.
+        env:
+          PCX_REPO_USER: github-actions
+          PCX_REPO_TOKEN: ${{ steps.kit.outputs.kit == 'true' && secrets.PCX_REPO_TOKEN || '' }}
         run: bash .github/scripts/retry.sh ./gradlew build ${{ steps.gradle.outputs.args }}
 
       # The release body is the matching "## [X.Y.Z]" section of CHANGELOG.md.
