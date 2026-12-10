@@ -20,7 +20,8 @@ adventure-platform = "4.4.1"
 adventure-spigot = "4.21.0"
 # Paper API for the TEST classpath: the newest server, which is what MockBukkit 26.3 mocks.
 paper-test = "26.3.build.181-stable"
-# pcxgg fork of MockBukkit for Minecraft 26.3; mavenLocal only (see bootstrap-forks).
+# pcxgg fork of MockBukkit for Minecraft 26.3; part of the private test kit, from repo.pcx.sh/private
+# (or mavenLocal: see settings.gradle).
 mockbukkit = "4.118.0-pcx.1"
 # PlaceholderAPI, a soft dependency of the backend: compiled against, never shaded.
 placeholderapi = "2.12.3"
@@ -32,9 +33,11 @@ sqlite = "3.54.1.0"
 slf4j = "2.0.20"
 junit = "6.1.3"
 shadow = "9.6.1"
-# pcxgg fork of plugwright (e2e bots on Minecraft 26.3, and the test kit); built from the private
-# pcxgg/plugwright-kit into mavenLocal, and put on the backend's build script classpath unless
-# -PskipTestKit (see xhomes-backend/build.gradle).
+# pcxgg fork of plugwright (e2e bots on Minecraft 26.3, and the test kit); from repo.pcx.sh/private
+# (settings.gradle), put on the backend's build script classpath unless -PskipTestKit (see
+# xhomes-backend/build.gradle). The e2e runner's tarball has the same version: moving it means a new
+# SHA-256 in xhomes-backend/build.gradle, the tarball's name in the e2e package.json and a fresh
+# package-lock.json, in step.
 plugwright = "3.2.0-pcx.1"
 
 [libraries]

@@ -300,15 +300,17 @@ The server jar is `xhomes-backend/build/libs/xHomes-<version>.jar`.
 Building needs JDK 25 (the tests run on the Minecraft 26.3 API); the plugin itself is Java 21
 bytecode.
 
-The build uses pcxgg forks of MockBukkit and plugwright for Minecraft 26.3, which are not
-published. CI builds them with `.github/actions/bootstrap-forks`; locally, publish them to
-`~/.m2` the same way. The plugwright test kit comes from a private repository: CI clones it with
-the `PLUGWRIGHT_KIT_KEY` deploy key, and a run without that secret (a pull request from a fork)
-builds with `-PskipTestKit`, which runs the unit tests and builds the jars without the
-end-to-end tasks.
+The tests use a private test kit for Minecraft 26.3 (pcxgg forks of MockBukkit and plugwright),
+fetched from `https://repo.pcx.sh/private` with a read token: set `PCX_REPO_TOKEN`, or put
+`pcxPassword=<token>` in `~/.gradle/gradle.properties`. With the token, Maven Central and the
+Gradle Plugin Portal are also reached through repo.pcx.sh's caches. Without one, build with
+`-PskipTestKit` (Central and the Portal directly, MockBukkit from `~/.m2`, no end-to-end tasks);
+that is what CI does for a pull request from a fork. `-PtestKitLocal[=<plugwright checkout>]`
+takes the kit from `~/.m2` and links the e2e runner from a live checkout (default `../plugwright`)
+instead. See `settings.gradle`.
 
-End-to-end tests boot a real server and drive it with bots. They need Node.js and a plugwright
-checkout next to this repository (`../plugwright`):
+End-to-end tests boot a real server and drive it with bots. They need Node.js; the runner comes
+from repo.pcx.sh with the same token:
 
 ```bash
 ./gradlew :xhomes-backend:plugwrightTest          # Paper 26.3 build 273

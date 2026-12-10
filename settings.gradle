@@ -1,12 +1,102 @@
-// The plugwright test kit (3.2.0-pcx.1) is not on the Gradle Plugin Portal: it is built from the
-// private pcxgg/plugwright-kit and published to mavenLocal (environment.md in the pcx-plugin
-// skill; CI builds it with .github/actions/bootstrap-forks), and the backend's build script puts
-// it on its classpath unless -PskipTestKit.
+// Where every dependency comes from, for the plugins below, the backend's build script (the
+// plugwright test kit, xhomes-backend/build.gradle) and the modules (dependencyResolutionManagement).
+//
+// The test kit is private: the plugwright Gradle plugin (groups io.github.drownek and
+// io.github.drownek.plugwright) and the pcxgg MockBukkit fork for 26.3 (org.mockbukkit.mockbukkit).
+// Those groups come from ONE place and that place is asked for nothing else (exclusiveContent), so
+// a look-alike on Maven Central or the Plugin Portal can never stand in for them:
+//   with a read token for repo.pcx.sh (PCX_REPO_TOKEN, or pcxPassword in ~/.gradle/gradle.properties;
+//   the user name PCX_REPO_USER or pcxUsername is not checked):
+//       the kit from https://repo.pcx.sh/private, and Maven Central and the Gradle Plugin Portal
+//       through repo.pcx.sh's caches of them (/central, /gradle-plugins);
+//   -PtestKitLocal[=<plugwright checkout>] (the owner's live checkouts):
+//       the kit from mavenLocal, as `./gradlew publishToMavenLocal` in ../plugwright/gradle-plugin
+//       and ../MockBukkit puts it there, and the e2e runner linked from the checkout's
+//       runner-package (default ../plugwright); third-party dependencies as with or without a token;
+//   without a token (a pull request from a fork, Dependabot):
+//       Maven Central and the Plugin Portal directly; MockBukkit from mavenLocal (CI builds the
+//       public fork with .github/actions/mockbukkit-from-source) and no plugwright, so the build needs
+//       -PskipTestKit: unit tests and jars, no end-to-end tasks.
+// PaperMC, SpigotMC and PlaceholderAPI's repositories are not proxied and are always used directly.
 pluginManagement {
-    repositories {
-        mavenLocal()
-        gradlePluginPortal()
-        mavenCentral()
+    // pluginManagement runs before the rest of this file and cannot see its variables, so the
+    // repositories are set up here and handed on through gradle.ext (pcxRepositories).
+    def token = providers.environmentVariable('PCX_REPO_TOKEN').orNull ?: providers.gradleProperty('pcxPassword').orNull
+    def user = providers.environmentVariable('PCX_REPO_USER').orNull ?: providers.gradleProperty('pcxUsername').getOrElse('ci')
+    def kitLocal = providers.gradleProperty('testKitLocal').present
+    def kitGroups = ['io.github.drownek', 'io.github.drownek.plugwright', 'org.mockbukkit.mockbukkit']
+    def pcx = { RepositoryHandler repos, String repoName, String path ->
+        repos.maven {
+            name = repoName
+            url = "https://repo.pcx.sh/${path}"
+            // Sent only after repo.pcx.sh's 401 challenge; never printed.
+            credentials {
+                username = user
+                password = token
+            }
+        }
+    }
+    // A repository that is not the kit's must never answer for the kit's groups.
+    def notKit = { ArtifactRepository repo -> repo.content { kitGroups.each { excludeGroup it } } }
+    // where: 'plugins' (pluginManagement: the Plugin Portal first, no kit), 'buildscript' (the
+    // same, with the kit: the backend's build script puts plugwright on its classpath) or
+    // 'dependencies' (the modules' dependencies, with the kit). Gradle refuses build script
+    // repositories when pluginManagement has an exclusiveContent block, so there the kit's groups
+    // are only excluded from every repository; no plugin this build requests is in them.
+    def pcxRepositories = { RepositoryHandler repos, String where ->
+        if (where != 'plugins') {
+            repos.exclusiveContent {
+                forRepository { token && !kitLocal ? pcx(repos, 'pcxPrivate', 'private') : repos.mavenLocal() }
+                filter { kitGroups.each { includeGroup it } }
+            }
+        }
+        if (token) {
+            if (where != 'dependencies') {
+                // The Portal's redirects of plain libraries to Central answer 404 here, so those
+                // come from pcxCentral next.
+                notKit(pcx(repos, 'pcxPlugins', 'gradle-plugins'))
+            }
+            notKit(pcx(repos, 'pcxCentral', 'central'))
+        } else {
+            if (where != 'dependencies') {
+                notKit(repos.gradlePluginPortal())
+            }
+            notKit(repos.mavenCentral())
+        }
+    }
+    gradle.ext.pcxRepositories = pcxRepositories
+    gradle.ext.pcxKit = [token: token, user: user, local: kitLocal,
+                         source: token && !kitLocal ? 'repo.pcx.sh/private' : 'mavenLocal']
+
+    repositories { RepositoryHandler repos -> pcxRepositories(repos, 'plugins') }
+}
+
+// Without a token the kit's Gradle plugin cannot be resolved: say so here, not as Gradle's
+// "Plugin ... was not found" or a 401 deep in the backend's build script.
+if (!gradle.pcxKit.token && !gradle.pcxKit.local && !providers.gradleProperty('skipTestKit').present) {
+    throw new GradleException('The plugwright test kit comes from repo.pcx.sh/private, which needs a read token: ' +
+            'set PCX_REPO_TOKEN, or pcxPassword in ~/.gradle/gradle.properties. Or build without the ' +
+            'end-to-end tasks with -PskipTestKit, or use the live checkouts with -PtestKitLocal.')
+}
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories { RepositoryHandler repos ->
+        gradle.pcxRepositories(repos, 'dependencies')
+        maven {
+            name = 'papermc'
+            url = 'https://repo.papermc.io/repository/maven-public/'
+        }
+        maven {
+            name = 'spigotmc'
+            url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/'
+            content { includeGroup 'org.spigotmc' }
+        }
+        maven {
+            name = 'extendedclip'
+            url = 'https://repo.extendedclip.com/releases/'
+            content { includeGroup 'me.clip' }
+        }
     }
 }
 

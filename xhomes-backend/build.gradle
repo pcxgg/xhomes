@@ -1,21 +1,13 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
 // The plugwright test kit (end-to-end tests on real Paper, Folia and Spigot servers; see the end
-// of this file) is built from the private repository pcxgg/plugwright-kit and published to
-// mavenLocal (environment.md in the pcx-plugin skill; in CI, .github/actions/bootstrap-forks).
-// -PskipTestKit leaves it out, for a CI run without the PLUGWRIGHT_KIT_KEY secret: the build
+// of this file) is private: its Gradle plugin comes from repo.pcx.sh/private with a read token, or
+// from mavenLocal with -PtestKitLocal (settings.gradle says which, and sets up the repositories).
+// -PskipTestKit leaves it out, for a run without the token (a pull request from a fork): the build
 // then compiles, runs the unit tests and builds the jars, and has no end-to-end tasks.
 buildscript {
     if (!project.hasProperty('skipTestKit')) {
-        repositories {
-            mavenLocal {
-                content {
-                    includeGroup 'io.github.drownek'
-                    includeGroup 'io.github.drownek.plugwright'
-                }
-            }
-            gradlePluginPortal()
-        }
+        gradle.pcxRepositories(repositories, 'buildscript')
         dependencies {
             classpath libs.plugwright.gradle
         }
@@ -49,22 +41,7 @@ plugins {
 // Adventure dependencies are relocated in a separate jar first (spigotAdventureJar), which the
 // plugin jar then includes as-is, without any net.kyori relocation of its own.
 
-repositories {
-    mavenCentral()
-    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
-    maven {
-        url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/'
-        content { includeGroup 'org.spigotmc' }
-    }
-    maven {
-        url = 'https://repo.extendedclip.com/releases/'
-        content { includeGroup 'me.clip' }
-    }
-    // MockBukkit 26.3 comes from the pcxgg fork, published to mavenLocal (see bootstrap-forks).
-    mavenLocal {
-        content { includeGroup 'org.mockbukkit.mockbukkit' }
-    }
-}
+// Repositories: settings.gradle (dependencyResolutionManagement).
 
 sourceSets {
     paper
@@ -245,10 +222,98 @@ if (project.hasProperty('skipTestKit')) {
 }
 apply plugin: 'io.github.drownek.plugwright'
 
+// The e2e runner (@plugwright/runner, an npm package of the private kit). package.json installs it
+// from .kit/plugwright-runner-<version>.tgz: prepareE2eRunner fetches that tarball from
+// repo.pcx.sh/private with the read token (settings.gradle) and checks it against the SHA-256
+// below before plugwrightCompileTests runs `npm install` (package-lock.json pins it as well).
+// Nothing is cloned or built: the runner's own dependencies are public npm and GitHub packages,
+// which npm fetches over HTTPS. With -PtestKitLocal the runner is linked from the live checkout
+// instead (<checkout>/runner-package, default ../plugwright, built there with `npm run build`),
+// with `npm install --no-save`, so package.json and package-lock.json stay as they are. A later
+// run without -PtestKitLocal finds the link and installs the tarball again.
+def runnerVersion = libs.versions.plugwright.get()
+def runnerSha256 = '8f33c8fba2530a04e3b016803aed655635f5e2f6cf3fd3bea379ba6c01e03cac'
+def e2eDir = file('src/test/e2e')
+def runnerTarball = new File(e2eDir, ".kit/plugwright-runner-${runnerVersion}.tgz")
+def kitCheckout = null
+if (gradle.pcxKit.local) {
+    def path = findProperty('testKitLocal')?.toString()
+    kitCheckout = rootProject.file(path && path != 'true' ? path : '../plugwright')
+}
+def prepareE2eRunner = tasks.register('prepareE2eRunner') {
+    description = 'Puts the plugwright e2e runner where npm installs it from: the tarball from repo.pcx.sh, or a link to the live checkout (-PtestKitLocal)'
+    group = 'verification'
+    def kit = gradle.pcxKit
+    def checkout = kitCheckout
+    doLast {
+        def sha256 = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        def installed = new File(e2eDir, 'node_modules/@plugwright/runner').toPath()
+        def nodeModules = new File(e2eDir, 'node_modules')
+        if (checkout) {
+            def target = new File(checkout, 'runner-package')
+            if (!new File(target, 'dist/runner.js').file) {
+                throw new GradleException("-PtestKitLocal: no built runner in ${target} (run npm install and npm run build there)")
+            }
+            if (java.nio.file.Files.isSymbolicLink(installed) && installed.toRealPath() == target.toPath().toRealPath()) {
+                return
+            }
+            logger.lifecycle("Linking the e2e runner from ${target}")
+            // The explicit spec stands in for package.json's tarball for this install only.
+            def npm = System.getProperty('os.name').toLowerCase().contains('windows') ? 'npm.cmd' : 'npm'
+            def process = new ProcessBuilder(npm, 'install', '--no-save', '--no-audit', '--no-fund', target.absolutePath)
+                    .directory(e2eDir).inheritIO().start()
+            if (process.waitFor() != 0) {
+                throw new GradleException("npm install --no-save ${target} failed")
+            }
+            return
+        }
+        if (!runnerTarball.file || sha256(runnerTarball) != runnerSha256) {
+            if (!kit.token) {
+                throw new GradleException('The e2e runner comes from repo.pcx.sh/private, which needs a read token: ' +
+                        'set PCX_REPO_TOKEN, or pcxPassword in ~/.gradle/gradle.properties (or use -PtestKitLocal)')
+            }
+            def url = "https://repo.pcx.sh/private/io/github/drownek/plugwright/npm/plugwright-runner/${runnerVersion}/plugwright-runner-${runnerVersion}.tgz"
+            logger.lifecycle("Fetching the e2e runner ${runnerVersion} from repo.pcx.sh/private")
+            runnerTarball.parentFile.mkdirs()
+            def part = new File(runnerTarball.path + '.part')
+            // No redirects: the credentials go to repo.pcx.sh and nowhere else.
+            def client = java.net.http.HttpClient.newBuilder()
+                    .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                    .connectTimeout(java.time.Duration.ofSeconds(30))
+                    .build()
+            def request = java.net.http.HttpRequest.newBuilder(URI.create(url))
+                    .header('Authorization', 'Basic ' + "${kit.user}:${kit.token}".toString().bytes.encodeBase64().toString())
+                    .timeout(java.time.Duration.ofMinutes(2))
+                    .build()
+            def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofFile(part.toPath()))
+            if (response.statusCode() != 200) {
+                part.delete()
+                throw new GradleException("repo.pcx.sh answered HTTP ${response.statusCode()} for the e2e runner ${runnerVersion}")
+            }
+            def got = sha256(part)
+            if (got != runnerSha256) {
+                part.delete()
+                throw new GradleException("The e2e runner tarball's SHA-256 is ${got}, not ${runnerSha256}")
+            }
+            java.nio.file.Files.move(part.toPath(), runnerTarball.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        // A runner linked by -PtestKitLocal, or another version: plugwrightCompileTests installs
+        // node_modules afresh from package-lock.json when there is none.
+        def version = { -> new groovy.json.JsonSlurper().parse(installed.resolve('package.json').toFile()).version }
+        if (java.nio.file.Files.isSymbolicLink(installed) || (java.nio.file.Files.exists(installed) && version() != runnerVersion)) {
+            logger.lifecycle('Removing node_modules: it holds another e2e runner than the tarball')
+            project.delete(nodeModules)
+        }
+    }
+}
+tasks.matching { it.name == 'plugwrightCompileTests' }.configureEach {
+    dependsOn prepareE2eRunner
+}
+
 // plugwright boots a real server with the shaded jar and drives it with mineflayer bots. Specs
-// live in src/test/e2e/tests; the runner package is linked from a plugwright checkout next to
-// this repository (../plugwright, the pcxgg fork; see src/test/e2e/package.json). Reports go to
-// build/reports/plugwright/.
+// live in src/test/e2e/tests; the runner package is the kit's tarball from repo.pcx.sh
+// (prepareE2eRunner above; -PtestKitLocal links ../plugwright/runner-package instead). Reports go
+// to build/reports/plugwright/.
 //   ./gradlew :xhomes-backend:plugwrightTest          Paper 26.3 build 273
 //   ./gradlew :xhomes-backend:plugwrightTestFolia     Folia 26.3 build 30
 //   ./gradlew :xhomes-backend:plugwrightTestSpigot    Spigot 26.3 (Spigot build 4665):
