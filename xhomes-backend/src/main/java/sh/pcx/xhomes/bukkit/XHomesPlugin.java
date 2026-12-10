@@ -70,8 +70,8 @@ public class XHomesPlugin extends JavaPlugin {
     private static final long MAINTENANCE_MS = 1000;
     /** Milliseconds the webhook thread gets to send what is queued on shutdown. */
     private static final long WEBHOOK_STOP_MS = 2000;
-    /** The plugin's service id on bstats.org: https://bstats.org/plugin/bukkit/xHomes/35937. */
-    static final int BSTATS_ID = 35937;
+    /** The plugin's service id on bstats.org: https://bstats.org/plugin/bukkit/xHomes/35962. */
+    static final int BSTATS_ID = 35962;
     /**
      * System property that points the PCX service client at another base URL: the unit tests use
      * a local stand-in, and the e2e servers an address where nothing answers.

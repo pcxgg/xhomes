@@ -228,7 +228,7 @@ class IntegrationsTest extends PluginTestSupport {
 
     @Test
     void metricsAreOnByDefaultWithTheRegisteredServiceId() {
-        assertEquals(35937, XHomesPlugin.BSTATS_ID);
+        assertEquals(35962, XHomesPlugin.BSTATS_ID);
         assertTrue(plugin.metricsOn());
     }
 }

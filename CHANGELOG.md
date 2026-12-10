@@ -27,7 +27,7 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
 - `HomeTeleportEvent` (cancellable), `HomeSetEvent` and `HomeDeletedEvent` for other plugins.
 - A Discord webhook message when a player sets a new home, off by default.
 - `/xh info` and `/xh reload`, and bStats metrics
-  ([bstats.org/plugin/bukkit/xHomes/35937](https://bstats.org/plugin/bukkit/xHomes/35937)).
+  ([bstats.org/plugin/bukkit/xHomes/35962](https://bstats.org/plugin/bukkit/xHomes/35962)).
 - Update notices from the PCX service (api.pcx.sh): a newer release, a warning when your
   Minecraft version needs a newer xHomes or your version has a known problem, and the author's
   announcements, in the console and on join for players with `xhomes.notify`. Nothing about

@@ -67,8 +67,8 @@ Tick it off for every release, and note anything you skipped in the release note
       and with the network cut the plugin starts and runs as before. (The unit tests and
       service.spec.ts cover the notices and commands against a stand-in; the e2e servers never
       reach the real service.)
-- [ ] **bStats.** The server shows up on https://bstats.org/plugin/bukkit/xHomes/35937 within
-      an hour of starting (`BSTATS_ID` is 35937).
+- [ ] **bStats.** The server shows up on https://bstats.org/plugin/bukkit/xHomes/35962 within
+      an hour of starting (`BSTATS_ID` is 35962).
 - [ ] **GitHub.** On the first push the CI workflow and the bootstrap-forks action go green. On
       the first tag the release workflow checks the tag against the version, takes the notes from
       `CHANGELOG.md` and attaches every jar.

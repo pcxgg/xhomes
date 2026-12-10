@@ -283,7 +283,7 @@ late (`isLate()`), when the player may have left.
 
 ## Metrics
 
-xHomes uses [bStats](https://bstats.org/plugin/bukkit/xHomes/35937) to collect anonymous
+xHomes uses [bStats](https://bstats.org/plugin/bukkit/xHomes/35962) to collect anonymous
 usage statistics (server count, versions and so on). No personal or server-identifying data is
 collected. To opt out, set `metrics.enabled: false` in `config.yml`, or `enabled: false` in
 `plugins/bStats/config.yml` to switch bStats off for every plugin on the server.
