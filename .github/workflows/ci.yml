@@ -6,6 +6,12 @@
 # not get the secret (pull requests from forks, Dependabot) skip the kit with a notice and build
 # with -PskipTestKit: the unit tests and the jars, without the end-to-end tasks.
 #
+# Caches: any run can restore a cache entry written on the default branch, a fork's pull request
+# included, so no job that has the kit ever saves one (.github/scripts/check_caches.py checks the
+# workflows, and the last step of each job checks what would be saved). The job `build-without-kit`
+# never sees the key: it proves the path a fork's pull request takes on every run and, on the
+# default branch, is the one job that writes the Gradle cache, kit-free, that `build` restores.
+#
 # The plugwright e2e suite (./gradlew :xhomes-backend:plugwrightTest and the Folia and Spigot
 # tasks) is not run here: it needs the plugwright runner checked out next to this repository
 # and boots real servers. Run it locally before a release.
@@ -29,6 +35,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Both jobs use one Gradle cache entry: `build-without-kit` saves it (default branch only), and
+  # `build` restores it read-only. setup-gradle otherwise keys the cache by job.
+  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,14 +48,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # No cache a fork's pull request can restore may hold the private test kit: see the script,
+      # and the setup-gradle step below. Then the self-tests of the step that ends each job.
+      - name: Check that no cache can hold the test kit
+        run: |
+          python3 .github/scripts/check_caches.py --self-test
+          bash .github/scripts/cache_report.sh --self-test
+
+      # Decided before setup-gradle: a job with the kit never saves the Gradle cache.
+      - name: Does this run have the test kit's key?
+        id: kit
+        env:
+          KIT_KEY: ${{ !inputs.without-test-kit && secrets.PLUGWRIGHT_KIT_KEY || '' }}
+        run: |
+          if [ -n "$KIT_KEY" ]; then echo "kit=true" >> "$GITHUB_OUTPUT"; else echo "kit=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Set up Java 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
 
+      # A job with the kit leaves its plugin jar, instrumented, in ~/.gradle. So such a job
+      # restores the Gradle cache but never saves it; build-without-kit writes it.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ steps.kit.outputs.kit == 'true' || github.ref_name != github.event.repository.default_branch }}
 
       - name: Bootstrap pcxgg forks
         id: forks
@@ -60,12 +90,6 @@ jobs:
           KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
         run: ./gradlew build $KIT_ARGS
 
-      # The owner's runs always have the key, so the path a fork's pull request takes would
-      # otherwise never run here: check that the build still configures and plans without the kit.
-      - name: The build without the test kit, as a fork's pull request runs it
-        if: steps.forks.outputs.test-kit == 'true'
-        run: ./gradlew build -PskipTestKit --dry-run
-
       - name: Upload jars
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -74,3 +98,47 @@ jobs:
             xhomes-backend/build/libs/xHomes-*.jar
             !**/*-plain.jar
           retention-days: 7
+
+      # What this job's caches save, by path (never their content): setup-gradle saves nothing in a
+      # job with the kit, and the MockBukkit cache is org/mockbukkit only. A job that does save the
+      # Gradle cache must have nothing of the kit in ~/.gradle or ~/.m2.
+      - name: What the caches save
+        if: always()
+        env:
+          KIT: ${{ steps.kit.outputs.kit }}
+          GRADLE_SAVES: ${{ !(steps.kit.outputs.kit == 'true' || github.ref_name != github.event.repository.default_branch) }}
+        run: bash .github/scripts/cache_report.sh
+
+  # Never sees the key: the build a fork's pull request (or Dependabot) gets, on every run, and on
+  # the default branch the job that keeps a kit-free Gradle cache warm for `build`.
+  build-without-kit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+
+      - name: Bootstrap pcxgg forks
+        id: forks
+        uses: ./.github/actions/bootstrap-forks
+
+      - name: Build and test without the test kit
+        run: ./gradlew build -PskipTestKit
+
+      - name: What the caches save
+        if: always()
+        env:
+          KIT: ${{ steps.forks.outputs.test-kit }}
+          GRADLE_SAVES: ${{ github.ref_name == github.event.repository.default_branch }}
+        run: bash .github/scripts/cache_report.sh
