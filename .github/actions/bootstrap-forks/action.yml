@@ -105,11 +105,13 @@ runs:
         dir="$RUNNER_TEMP/pcx-forks/plugwright-kit"
         git init --quiet "$dir"
         git -C "$dir" remote add origin git@github.com:pcxgg/plugwright-kit.git
-        git -C "$dir" fetch --quiet --depth 1 origin "$PLUGWRIGHT_REF"
+        retry="$GITHUB_ACTION_PATH/../../scripts/retry.sh"
+        bash "$retry" git -C "$dir" fetch --quiet --depth 1 origin "$PLUGWRIGHT_REF"
         git -C "$dir" checkout --quiet FETCH_HEAD
         echo "plugwright-kit $(git -C "$dir" rev-parse HEAD), version $(cat "$dir/version.txt")"
         cd "$dir/gradle-plugin"
-        ./gradlew --no-daemon --quiet publishToMavenLocal
+        # Its dependencies come from Maven Central, which sometimes answers 429: retried with backoff.
+        bash "$retry" ./gradlew --no-daemon --quiet publishToMavenLocal
         ls ~/.m2/repository/io/github/drownek/plugwright
 
     - name: Remove the deploy key
@@ -128,10 +130,12 @@ runs:
       run: |
         set -euo pipefail
         dir="$RUNNER_TEMP/pcx-forks/MockBukkit"
-        git clone --quiet --filter=blob:none https://github.com/pcxgg/MockBukkit "$dir"
-        git -C "$dir" checkout --quiet "$MOCKBUKKIT_REF"
+        # Every network step is retried with backoff on a network error (Maven Central's 429).
+        retry="$GITHUB_ACTION_PATH/../../scripts/retry.sh"
+        bash "$retry" bash -c 'rm -rf "$1" && git clone --quiet --filter=blob:none https://github.com/pcxgg/MockBukkit "$1"' clone "$dir"
+        bash "$retry" git -C "$dir" checkout --quiet "$MOCKBUKKIT_REF"
         cd "$dir"
-        ./gradlew --no-daemon --quiet publishToMavenLocal
+        bash "$retry" ./gradlew --no-daemon --quiet publishToMavenLocal
         ls ~/.m2/repository/org/mockbukkit/mockbukkit/mockbukkit-v26.3
 
     - name: Restore the workflow's JDK

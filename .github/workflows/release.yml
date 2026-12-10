@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          BUILD_VERSION="$(./gradlew -q properties ${{ steps.gradle.outputs.args }} | sed -n 's/^version: //p')"
+          BUILD_VERSION="$(bash .github/scripts/retry.sh ./gradlew -q properties ${{ steps.gradle.outputs.args }} | sed -n 's/^version: //p')"
           if [ "$TAG_VERSION" != "$BUILD_VERSION" ]; then
             echo "Tag $GITHUB_REF_NAME does not match the project version $BUILD_VERSION (build.gradle)" >&2
             exit 1
@@ -70,7 +70,8 @@ jobs:
       # `build` runs the test suites before producing the shaded jars, so a tagged release
       # cannot ship with failing tests.
       - name: Build and test
-        run: ./gradlew build ${{ steps.gradle.outputs.args }}
+        # Run again, with backoff, after a network error only (Maven Central's 429): see retry.sh.
+        run: bash .github/scripts/retry.sh ./gradlew build ${{ steps.gradle.outputs.args }}
 
       # The release body is the matching "## [X.Y.Z]" section of CHANGELOG.md.
       - name: Extract release notes from CHANGELOG

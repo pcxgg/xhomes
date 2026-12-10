@@ -49,11 +49,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # No cache a fork's pull request can restore may hold the private test kit: see the script,
-      # and the setup-gradle step below. Then the self-tests of the step that ends each job.
+      # and the setup-gradle step below. Then the self-tests of the step that ends each job and of
+      # the network retry wrapper.
       - name: Check that no cache can hold the test kit
         run: |
           python3 .github/scripts/check_caches.py --self-test
           bash .github/scripts/cache_report.sh --self-test
+          bash .github/scripts/retry.sh --self-test
 
       # Decided before setup-gradle: a job with the kit never saves the Gradle cache.
       - name: Does this run have the test kit's key?
@@ -84,11 +86,13 @@ jobs:
 
       # `build` runs every module's JUnit suite (common, and the backend on MockBukkit 26.3 plus
       # the Spigot text layer) and produces the shaded jars. Without the test kit the end-to-end
-      # part of xhomes-backend/build.gradle is left out (-PskipTestKit).
+      # part of xhomes-backend/build.gradle is left out (-PskipTestKit). Maven Central sometimes
+      # answers 429 Too Many Requests: retry.sh runs the build again, with backoff, after a network
+      # error only (a failing test fails at once).
       - name: Build and test
         env:
           KIT_ARGS: ${{ steps.forks.outputs.test-kit != 'true' && '-PskipTestKit' || '' }}
-        run: ./gradlew build $KIT_ARGS
+        run: bash .github/scripts/retry.sh ./gradlew build $KIT_ARGS
 
       - name: Upload jars
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -134,7 +138,7 @@ jobs:
         uses: ./.github/actions/bootstrap-forks
 
       - name: Build and test without the test kit
-        run: ./gradlew build -PskipTestKit
+        run: bash .github/scripts/retry.sh ./gradlew build -PskipTestKit
 
       - name: What the caches save
         if: always()
