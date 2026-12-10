@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The release workflow publishes the section whose heading matches the tagged version, so every
 release needs a `## [X.Y.Z]` section here before its tag is pushed.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-09
 
 ### Added
 - Named homes: `/xh set [name]`, `/xh home [name]`, `/xh delete <name>` and `/xh list`, with a
