@@ -10,10 +10,10 @@ here and in the bootstrap-forks action:
 - an actions/cache step never caches the kit's mavenLocal publication (io/github/drownek), its
   checkout ($RUNNER_TEMP/pcx-forks), the Gradle user home or the whole of ~/.m2;
 - a job that names the PLUGWRIGHT_KIT_KEY secret anywhere (bootstrapping the forks with it, or
-  passing it to any other step) decides whether it has the kit before setup-gradle runs (a step with id `kit` whose output `kit` is 'true' or 'false'), and
-  its setup-gradle step is read-only whenever that output is 'true' (cache-read-only names
-  steps.kit.outputs.kit == 'true'), so ~/.gradle, which then holds the kit's instrumented plugin
-  jars, is never saved by such a job.
+  passing it to any other step) decides whether it has the kit before setup-gradle runs (a step
+  with id `kit` whose output `kit` is 'true' or 'false'), and its setup-gradle step is read-only
+  whenever that output is 'true' (cache-read-only names steps.kit.outputs.kit == 'true'), so
+  ~/.gradle, which then holds the kit's instrumented plugin jars, is never saved by such a job.
 
 Run it from the repository root: python3 .github/scripts/check_caches.py. --self-test checks
 that it refuses the patterns it exists to refuse.
