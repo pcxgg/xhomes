@@ -7,7 +7,7 @@
     "@plugwright/runner": "file:.kit/plugwright-runner-3.2.0-pcx.1.tgz"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
