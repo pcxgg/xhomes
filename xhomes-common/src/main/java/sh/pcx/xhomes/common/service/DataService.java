@@ -683,10 +683,19 @@ public final class DataService {
         delayAll();
         if (!message.equals(lastLoggedError)) {
             lastLoggedError = message;
-            log.warn(message + " Data is kept in memory meanwhile; check the storage section of config.yml.");
+            log.warn(sentence(message) + " Data is kept in memory meanwhile; check the storage section of config.yml.");
             log.debug(String.valueOf(error));
         } else {
             log.debug(message);
         }
+    }
+
+    /** {@code text} ending as a sentence, so the next one does not run on from a driver's message. */
+    static String sentence(String text) {
+        String trimmed = text.strip();
+        if (trimmed.isEmpty() || trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")) {
+            return trimmed;
+        }
+        return trimmed + ".";
     }
 }

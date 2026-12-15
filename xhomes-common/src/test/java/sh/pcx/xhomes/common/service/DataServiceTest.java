@@ -281,6 +281,23 @@ class DataServiceTest {
     }
 
     @Test
+    void aFailureIsLoggedOnceAsSentences() {
+        storage.down = true;
+        List<String> log = new ArrayList<>();
+        DataService logged = new DataService(storage, executor, clock::get, recording(log),
+                new DataService.Options(false, 30_000, 10_000), PendingJournal.NONE);
+        logged.start();
+        runStorageThread();
+
+        assertEquals(List.of("WARN database down. Data is kept in memory meanwhile; check the storage section of "
+                + "config.yml."), log);
+        assertEquals("Ends.", DataService.sentence("Ends."));
+        assertEquals("Asks?", DataService.sentence(" Asks? "));
+        assertEquals("Path does not chain with any of the trust anchors.",
+                DataService.sentence("Path does not chain with any of the trust anchors"));
+    }
+
+    @Test
     void aHomeTheDatabaseCannotTakeIsAnsweredAsUnknown() {
         storage.down = true;
         service.start();

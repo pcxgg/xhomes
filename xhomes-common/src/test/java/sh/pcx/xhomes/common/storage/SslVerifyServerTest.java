@@ -102,6 +102,7 @@ class SslVerifyServerTest {
     static void assertRefusedByTheCheck(StorageException refused) {
         String m = refused.getMessage();
         assertTrue(m.startsWith("Cannot connect to"), m);
+        assertTrue(m.contains(": " + DataSources.CERTIFICATE_REFUSED), "explained in plain words: " + m);
         assertTrue(Pattern.compile("(?i)certificat|hostname|host name|trust anchor|identity|PKIX").matcher(m).find(), m);
     }
 

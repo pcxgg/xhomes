@@ -5,6 +5,9 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.cert.CertPathBuilderException;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.CertificateException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -13,8 +16,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import sh.pcx.xhomes.common.config.StorageSettings;
 import sh.pcx.xhomes.common.config.StorageType;
+import sh.pcx.xhomes.common.pcxapi.ServiceClient;
 
 /**
  * Builds the HikariCP pool for a {@link StorageSettings}: one place that knows the JDBC URLs,
@@ -195,12 +201,46 @@ public final class DataSources {
         return (e.getErrorCode() & 0xff) == 5 || (e.getMessage() != null && e.getMessage().contains("SQLITE_BUSY"));
     }
 
+    /**
+     * What the console says first when the database server's certificate did not pass the check,
+     * before the driver's own text (which on its own reads like "Path does not chain with any of
+     * the trust anchors").
+     */
+    static final String CERTIFICATE_REFUSED = "The database server's certificate could not be verified, so "
+            + "xHomes refused the connection (storage.mysql.ssl-verify is on: the certificate must be trusted "
+            + "by Java and be for the host in storage.mysql.host). For a self-signed certificate or your own "
+            + "authority, name a trust store under storage.mysql.properties (trustCertificateKeyStoreUrl for "
+            + "MySQL Connector/J, serverSslCert for MariaDB Connector/J), or set storage.mysql.ssl-verify to "
+            + "false to encrypt without the check. See " + ServiceClient.DOCS_URL + " (Storage). The driver said: ";
+
+    /** The innermost message of {@code error}; a certificate refusal is explained first. */
     static String rootMessage(Throwable error) {
         Throwable root = error;
+        boolean certificate = isCertificateFailure(root);
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
+            certificate |= isCertificateFailure(root);
         }
         String message = root.getMessage();
-        return message == null ? root.getClass().getSimpleName() : message.strip();
+        String text = message == null ? root.getClass().getSimpleName() : message.strip();
+        return certificate ? CERTIFICATE_REFUSED + text : text;
     }
+
+    /**
+     * Whether {@code error} is the TLS certificate or host name check failing (not, say, a server
+     * without TLS or a wrong password). Drivers wrap these differently, so both the exception
+     * types and the JDK's and drivers' wording are recognised.
+     */
+    static boolean isCertificateFailure(Throwable error) {
+        if (error instanceof CertificateException || error instanceof CertPathValidatorException
+                || error instanceof CertPathBuilderException || error instanceof SSLPeerUnverifiedException) {
+            return true;
+        }
+        String message = error.getMessage();
+        return message != null && CERTIFICATE_WORDS.matcher(message).find();
+    }
+
+    private static final Pattern CERTIFICATE_WORDS = Pattern.compile(
+            "(?i)PKIX|trust anchor|certification path|subject alternative name|certificate|hostname verification"
+                    + "|host name verification|doesn't match any of the subject|does not match the host");
 }
