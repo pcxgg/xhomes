@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The release workflow publishes the section whose heading matches the tagged version, so every
 release needs a `## [X.Y.Z]` section here before its tag is pushed.
 
+## [1.0.1] - Unreleased
+
+### Security
+- `storage.mysql.ssl: true` encrypted the connection to MySQL/MariaDB but did not check the
+  database server's certificate, so someone able to intercept the traffic between the game
+  server and a remote database could pose as the database. The new `storage.mysql.ssl-verify`
+  (on by default) checks the certificate and that it is for the configured host
+  (`VERIFY_IDENTITY` for MySQL Connector/J, `verify-full` for MariaDB Connector/J). A
+  self-signed certificate or your own authority is trusted through a trust store given under
+  `storage.mysql.properties`, as the comments in `config.yml` show.
+
+### Changed
+- `config.yml` is updated to version 3, with a backup of the old file. A config that had
+  `ssl: true` gets `ssl-verify: false` written, so it keeps connecting as before, and the
+  console warns once about the risk and how to switch the check on. A config with ssl off just
+  gains `ssl-verify: true`.
+
 ## [1.0.0] - 2026-12-09
 
 ### Added

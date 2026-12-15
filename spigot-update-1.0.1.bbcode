@@ -1,0 +1,17 @@
+[B]xHomes 1.0.1[/B] - the database certificate is checked when the connection is encrypted
+
+[B]Updating from 1.0.0[/B]
+[LIST]
+[*][B]Drop-in.[/B] Replace the jar and restart. Your homes and database stay as they are.
+[*][B]Your config.yml is updated for you[/B] to version 3, and the previous file is kept as [FONT=Courier New]config.v2-backup.yml[/FONT].
+[*][B]SQLite, or MySQL without ssl:[/B] nothing changes. [FONT=Courier New]storage.mysql.ssl-verify: true[/FONT] is added for when you switch ssl on.
+[*][B]MySQL or MariaDB with [FONT=Courier New]ssl: true[/FONT]:[/B] you get [FONT=Courier New]ssl-verify: false[/FONT] so the server keeps connecting exactly as before, and the console warns once. Set it to [FONT=Courier New]true[/FONT] to have the certificate checked (see below).
+[/LIST]
+
+[B]Security[/B]
+[LIST]
+[*][B]Certificate check for MySQL/MariaDB[/B] - [FONT=Courier New]ssl: true[/FONT] encrypted the connection but did not check the database server's certificate, so someone able to intercept the traffic between your server and a remote database could pose as the database. The new [FONT=Courier New]storage.mysql.ssl-verify[/FONT] checks the certificate and that it is for the host you set. A certificate from a public authority works as it is; for a self-signed one or your own authority, give the driver a trust store under [FONT=Courier New]storage.mysql.properties[/FONT], as the comments in [FONT=Courier New]config.yml[/FONT] show.
+[/LIST]
+
+Full guide: [URL='https://docs.pcx.sh/xhomes/']docs.pcx.sh/xhomes[/URL]
+Full changelog: [URL='https://github.com/pcxgg/xhomes/blob/main/CHANGELOG.md']CHANGELOG.md[/URL]

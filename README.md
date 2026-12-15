@@ -220,6 +220,28 @@ it or they lost a rank, keeps and can use all of them, and can move or delete th
 SQLite (`plugins/xHomes/data.db`) is the default. MySQL and MariaDB are supported too; the MySQL
 driver comes with Spigot and Paper.
 
+For a database on another machine, switch on `storage.mysql.ssl`. With `ssl-verify: true` (the
+default) xHomes also checks the database server's certificate and that it is for the host you
+set, so nobody in between can pose as the database. A certificate from a public authority works
+as it is; for a self-signed one or your own authority, give the driver a trust store under
+`storage.mysql.properties`:
+
+```yaml
+storage:
+  mysql:
+    ssl: true
+    ssl-verify: true
+    properties:
+      # MySQL Connector/J (the driver Spigot, Paper and Folia ship)
+      trustCertificateKeyStoreUrl: "file:/path/to/truststore.p12"
+      trustCertificateKeyStoreType: "PKCS12"
+      trustCertificateKeyStorePassword: "changeit"
+      # or, with MariaDB Connector/J: serverSslCert: "/path/to/ca.pem"
+```
+
+`ssl-verify: false` encrypts without checking. A config from before 1.0.1 that had `ssl: true`
+is given `ssl-verify: false` on the update so it keeps connecting, with a warning in the console.
+
 A home is a place in a world of the server it was set on. Give each server its own database or
 its own `storage.table-prefix`, unless the servers really do share their worlds; servers that
 do share one database hold each player to one limit between them, also when two add a home at the
