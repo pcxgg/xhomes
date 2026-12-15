@@ -62,13 +62,17 @@ public record Settings(String language, boolean debug, ServiceSettings service, 
      * certificate. A file from before it that had {@code ssl: true} encrypted without that check;
      * it gets {@code ssl-verify: false} written so it keeps connecting (a self-signed certificate
      * would otherwise be refused), with one warning that explains the risk and the switch. A file
-     * with ssl off, or that already says ssl-verify, gets the new default from the template.
+     * with ssl off, or that already says ssl-verify (true or false), gets the new default from
+     * the template or keeps its choice.
      */
     static void sslVerifyKeepsOldConnections(ConfigTree tree, List<String> notes, List<String> warnings) {
-        Object ssl = tree.get("storage.mysql.ssl");
-        // As ConfigReader.bool reads it: true, yes or on.
-        String on = ssl == null ? "" : String.valueOf(ssl).trim().toLowerCase(Locale.ROOT);
-        if (tree.has("storage.mysql.ssl-verify") || !List.of("true", "yes", "on").contains(on)) {
+        // Read exactly as the plugin reads it, so a quoted "true" or an "On" counts as on.
+        if (!Boolean.TRUE.equals(ConfigReader.parseBool(tree.get("storage.mysql.ssl")))) {
+            return;
+        }
+        // A choice the owner wrote stays; anything the reader would not take as one would read as
+        // the new default (on), which is exactly what must not happen to this install.
+        if (ConfigReader.parseBool(tree.get("storage.mysql.ssl-verify")) != null) {
             return;
         }
         tree.set("storage.mysql.ssl-verify", false);

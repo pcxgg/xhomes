@@ -171,7 +171,7 @@ class SettingsTest {
 
     @Test
     void anOldConfigWithSslKeepsConnectingWithoutTheCheckAndIsWarnedOnce() {
-        for (Object on : List.of(true, "yes", "on")) {
+        for (Object on : List.of(true, Boolean.TRUE, "true", "yes", "on", "TRUE", "True", " Yes ", "ON", "On")) {
             ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", Map.of("ssl", on))));
             List<String> notes = new java.util.ArrayList<>();
             List<String> warnings = new java.util.ArrayList<>();
@@ -200,5 +200,41 @@ class SettingsTest {
         ConfigTree none = new ConfigTree(Map.of("debug", true));
         Settings.sslVerifyKeepsOldConnections(none, new java.util.ArrayList<>(), new java.util.ArrayList<>());
         assertNull(none.get("storage"));
+    }
+
+    @Test
+    void theStepReadsSslExactlyAsThePluginDoes() {
+        List<Object> values = List.of(true, false, "true", "false", "yes", "no", "on", "off", "TRUE", "No", " On ",
+                "OFF", "1", "0", "y", "maybe", "", 1);
+        for (Object value : values) {
+            ConfigReader reader = new ConfigReader(new MapConfigSource(Map.of("v", value)));
+            boolean plugin = reader.bool("v", false);
+            ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", Map.of("ssl", value))));
+            List<String> warnings = new java.util.ArrayList<>();
+            Settings.sslVerifyKeepsOldConnections(tree, new java.util.ArrayList<>(), warnings);
+            assertEquals(plugin, !warnings.isEmpty(), "ssl: '" + value + "'");
+            assertEquals(plugin ? Boolean.FALSE : null, tree.get("storage.mysql.ssl-verify"), "ssl: '" + value + "'");
+            assertEquals(ConfigReader.parseBool(value) == null ? null : plugin, ConfigReader.parseBool(value));
+        }
+    }
+
+    @Test
+    void anOldSslVerifyThePluginWouldNotReadIsReplacedByFalseAndAChoiceIsKept() {
+        for (Object unreadable : List.of("maybe", "", "1")) {
+            ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", Map.of("ssl", true,
+                    "ssl-verify", unreadable))));
+            List<String> warnings = new java.util.ArrayList<>();
+            Settings.sslVerifyKeepsOldConnections(tree, new java.util.ArrayList<>(), warnings);
+            assertEquals(false, tree.get("storage.mysql.ssl-verify"), "would have read as the default, on: " + unreadable);
+            assertEquals(List.of(Settings.SSL_VERIFY_WARNING), warnings);
+        }
+        for (Object choice : List.of(true, false, "yes", "Off")) {
+            ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", Map.of("ssl", "on",
+                    "ssl-verify", choice))));
+            List<String> warnings = new java.util.ArrayList<>();
+            Settings.sslVerifyKeepsOldConnections(tree, new java.util.ArrayList<>(), warnings);
+            assertEquals(choice, tree.get("storage.mysql.ssl-verify"));
+            assertEquals(List.of(), warnings);
+        }
     }
 }

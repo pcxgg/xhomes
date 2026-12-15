@@ -167,6 +167,53 @@ class ConfigFilesTest {
     }
 
     @Test
+    void everySpellingOfSslOnThePluginReadsKeepsAnOldInstallUnchecked() throws IOException {
+        for (String ssl : List.of("ssl: true", "ssl: \"true\"", "ssl: 'TRUE'", "ssl: yes", "ssl: \"Yes\"", "ssl: On",
+                "ssl: \"on\"", "ssl: \" ON \"")) {
+            Files.deleteIfExists(folder.resolve("config.v2-backup.yml"));
+            writeConfig(version2(ssl));
+
+            ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+            assertTrue(loaded.settings().storage().ssl(), ssl);
+            assertFalse(loaded.settings().storage().sslVerify(), ssl);
+            assertTrue(Files.readString(folder.resolve("config.yml")).contains("    ssl-verify: false\n"), ssl);
+            assertEquals(1, loaded.problems().stream().filter(p -> p.contains("ssl-verify")).count(),
+                    ssl + ": " + loaded.problems());
+            assertFalse(ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().storage().sslVerify(), ssl);
+        }
+    }
+
+    @Test
+    void aFlowStyleStorageSectionFromBeforeSslVerifyStaysUnchecked() throws IOException {
+        writeConfig("config-version: 2\nstorage: {type: mysql, mysql: {host: db.example, ssl: \"yes\", "
+                + "properties: {}}}\n");
+
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+        assertEquals("db.example", loaded.settings().storage().host());
+        assertTrue(loaded.settings().storage().ssl());
+        assertFalse(loaded.settings().storage().sslVerify());
+        assertTrue(Files.readString(folder.resolve("config.yml")).contains("    ssl-verify: false\n"));
+        assertFalse(ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().storage().sslVerify());
+
+        writeConfig("config-version: 2\nstorage: {mysql: {ssl: true, ssl-verify: true}}\n");
+        assertTrue(ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().storage().sslVerify(),
+                "an explicit choice is kept");
+    }
+
+    @Test
+    void aConfigAlreadyAtTheNewVersionKeepsWhatItSays() throws IOException {
+        writeConfig(bundled("config.yml").replace("    ssl: false\n", "    ssl: true\n"));
+        assertTrue(ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().storage().sslVerify());
+        writeConfig(bundled("config.yml").replace("    ssl: false\n", "    ssl: true\n")
+                .replace("ssl-verify: true", "ssl-verify: false"));
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+        assertFalse(loaded.settings().storage().sslVerify());
+        assertFalse(loaded.notices().stream().anyMatch(n -> n.contains("Updated config.yml")), loaded.notices().toString());
+    }
+
+    @Test
     void aConfigFromBeforeSslVerifyWithoutSslGainsTheDefault() throws IOException {
         writeConfig(version2("ssl: false"));
 

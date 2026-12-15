@@ -71,6 +71,25 @@ public final class ConfigReader {
         if (value == null) {
             return def;
         }
+        Boolean parsed = parseBool(value);
+        if (parsed != null) {
+            return parsed;
+        }
+        problems.add(path + ": '" + value + "' is not true or false, using " + def);
+        return def;
+    }
+
+    /**
+     * A config value as {@link #bool} reads it: a YAML boolean, or the text true, yes or on
+     * (false, no or off) in any case and with surrounding spaces. Migration steps that decide on
+     * a boolean use this too, so they can never read a value differently from the plugin.
+     *
+     * @return null when {@code value} is null or not a boolean
+     */
+    public static Boolean parseBool(Object value) {
+        if (value == null) {
+            return null;
+        }
         if (value instanceof Boolean b) {
             return b;
         }
@@ -81,8 +100,7 @@ public final class ConfigReader {
         if (text.equals("false") || text.equals("no") || text.equals("off")) {
             return false;
         }
-        problems.add(path + ": '" + value + "' is not true or false, using " + def);
-        return def;
+        return null;
     }
 
     public int integer(String path, int def, int min, int max) {
