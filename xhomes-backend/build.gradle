@@ -139,6 +139,8 @@ tasks.named('test') {
     jvmArgs '--enable-native-access=ALL-UNNAMED'
     // Keeps the PCX service client off the network: nothing listens on port 1.
     systemProperty 'xhomes.service.url', 'http://127.0.0.1:1'
+    // SslVerifyMigrationServerTest runs when XHOMES_TEST_MYSQL_SSL_URL names a server with TLS.
+    inputs.property('mysqlSslSet', providers.environmentVariable('XHOMES_TEST_MYSQL_SSL_URL').isPresent())
 }
 
 def spigotTest = tasks.register('spigotTest', Test) {

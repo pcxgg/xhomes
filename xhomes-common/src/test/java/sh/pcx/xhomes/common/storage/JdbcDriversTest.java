@@ -77,12 +77,49 @@ class JdbcDriversTest {
 
     @Test
     void eachDriverGetsItsOwnSslSettings() {
-        assertEquals("DISABLED", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(0), false).get("sslMode"));
-        assertEquals("REQUIRED", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(0), true).get("sslMode"));
-        assertEquals("disable", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(1), false).get("sslMode"));
-        assertEquals("trust", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(1), true).get("sslMode"));
-        assertEquals("false", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), false).get("useSSL"));
-        assertEquals("true", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), true).get("requireSSL"));
+        assertEquals("DISABLED", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(0), false, true).get("sslMode"));
+        assertEquals("disable", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(1), false, true).get("sslMode"));
+        assertEquals("false", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), false, true).get("useSSL"));
+        assertEquals("false", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), false, true)
+                .get("verifyServerCertificate"), "nothing to verify without ssl");
+    }
+
+    @Test
+    void sslWithVerifyChecksTheCertificateAndTheHostName() {
+        assertEquals("VERIFY_IDENTITY", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(0), true, true).get("sslMode"));
+        assertEquals("verify-full", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(1), true, true).get("sslMode"));
+        var legacy = DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), true, true);
+        assertEquals("true", legacy.get("useSSL"));
+        assertEquals("true", legacy.get("requireSSL"));
+        assertEquals("true", legacy.get("verifyServerCertificate"));
+    }
+
+    @Test
+    void sslWithoutVerifyEncryptsWithoutChecking() {
+        assertEquals("REQUIRED", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(0), true, false).get("sslMode"));
+        assertEquals("trust", DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(1), true, false).get("sslMode"));
+        var legacy = DataSources.mysqlProperties(JdbcDrivers.MYSQL.get(2), true, false);
+        assertEquals("true", legacy.get("requireSSL"));
+        assertEquals("false", legacy.get("verifyServerCertificate"));
+    }
+
+    @Test
+    void theOwnersTrustStorePropertiesReachTheDriver() {
+        var base = TestDatabases.mysql("mysql://u:p@db.example:3306/db");
+        var settings = new sh.pcx.xhomes.common.config.StorageSettings(base.type(), base.sqliteFile(), base.host(),
+                base.port(), base.database(), base.username(), base.password(), true, true,
+                java.util.Map.of("trustCertificateKeyStoreUrl", "file:/srv/db/truststore.p12"),
+                base.tablePrefix(), 1, 5_000, 30_000, 10_000);
+        var props = DataSources.dataSourceProperties(JdbcDrivers.MYSQL.get(0), settings);
+        assertEquals("VERIFY_IDENTITY", props.get("sslMode"));
+        assertEquals("file:/srv/db/truststore.p12", props.get("trustCertificateKeyStoreUrl"));
+        assertEquals("5000", props.get("connectTimeout"));
+
+        var own = new sh.pcx.xhomes.common.config.StorageSettings(base.type(), base.sqliteFile(), base.host(),
+                base.port(), base.database(), base.username(), base.password(), true, true,
+                java.util.Map.of("sslMode", "VERIFY_CA"), base.tablePrefix(), 1, 5_000, 30_000, 10_000);
+        assertEquals("VERIFY_CA", DataSources.dataSourceProperties(JdbcDrivers.MYSQL.get(0), own).get("sslMode"),
+                "the owner's own properties win");
     }
 
     @Test

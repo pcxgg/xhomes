@@ -42,7 +42,9 @@ public final class ConfigFiles {
     }
 
     /**
-     * @param problems     values that were rejected and replaced by defaults
+     * @param problems     values that were rejected and replaced by defaults, and the warnings of
+     *                     a migration that kept a risky value (logged once, by the start that
+     *                     migrated)
      * @param notices      one-off information for the admin (migration steps)
      * @param fallback     why config.yml itself was not used, null when it was
      * @param storageKnown false when the storage settings are only defaults standing in for an
@@ -100,7 +102,8 @@ public final class ConfigFiles {
         Settings settings = Settings.read(reader);
         saveLastGood(config, dataFolder.resolve(LAST_GOOD), notices);
 
-        List<String> problems = new ArrayList<>(reader.problems());
+        List<String> problems = new ArrayList<>(migrated.warnings());
+        problems.addAll(reader.problems());
         settings = settings.withLanguage(availableLanguage(dataFolder, settings.language(), problems));
         Messages messages = loadMessages(dataFolder, resources, settings.language(), problems);
         return new Loaded(settings, messages, List.copyOf(problems), List.copyOf(notices), null, true);

@@ -23,6 +23,7 @@ dependencies {
     // MySQL/MariaDB tests run only when XHOMES_TEST_MYSQL_URL points at a real server.
     testRuntimeOnly libs.sqlite
     testRuntimeOnly libs.mysql
+    testRuntimeOnly libs.mariadb
     testRuntimeOnly libs.slf4j.nop
 }
 
@@ -32,4 +33,8 @@ tasks.named('test') {
     // Set XHOMES_TEST_MYSQL_URL (mysql://user:password@host:port/database) to run the
     // storage tests against a real MySQL/MariaDB server as well; they are skipped otherwise.
     inputs.property('mysqlUrlSet', providers.environmentVariable('XHOMES_TEST_MYSQL_URL').isPresent())
+    // Set XHOMES_TEST_MYSQL_SSL_URL (as above) and XHOMES_TEST_MYSQL_SSL_CA (the PEM of the
+    // authority that signed the server's certificate, which must be for "localhost") to run the
+    // ssl-verify tests against a server with TLS; skipped otherwise.
+    inputs.property('mysqlSslSet', providers.environmentVariable('XHOMES_TEST_MYSQL_SSL_CA').isPresent())
 }

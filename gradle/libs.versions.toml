@@ -29,6 +29,8 @@ hikari = "7.1.0"
 bstats = "3.2.1"
 # Bundled by Spigot and Paper; test-only for the backend.
 mysql = "26.10.0"
+# Test only (xhomes-common): the MariaDB driver, which a server may carry instead.
+mariadb = "3.5.11"
 sqlite = "3.54.1.0"
 slf4j = "2.0.20"
 junit = "6.1.3"
@@ -55,6 +57,7 @@ placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholder
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 bstats = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
 mysql = { module = "com.mysql:mysql-connector-j", version.ref = "mysql" }
+mariadb = { module = "org.mariadb.jdbc:mariadb-java-client", version.ref = "mariadb" }
 sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }

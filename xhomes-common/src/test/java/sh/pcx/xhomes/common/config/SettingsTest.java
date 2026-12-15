@@ -151,4 +151,54 @@ class SettingsTest {
                 Set.of(StorageType.SQLITE, StorageType.MYSQL), 30);
         assertFalse(storage.describe().contains("hunter2"));
     }
+
+    @Test
+    void sslVerifyIsOnByDefaultAndDescribed() {
+        StorageSettings fresh = read(Map.of(), new java.util.ArrayList<>()).storage();
+        assertFalse(fresh.ssl());
+        assertTrue(fresh.sslVerify(), "a new install checks the certificate once ssl is switched on");
+
+        StorageSettings verified = read(Map.of("storage", Map.of("type", "mysql",
+                "mysql", Map.of("ssl", true))), new java.util.ArrayList<>()).storage();
+        assertTrue(verified.sslVerify());
+        assertTrue(verified.describe().endsWith(", TLS)"), verified.describe());
+
+        StorageSettings unchecked = read(Map.of("storage", Map.of("type", "mysql",
+                "mysql", Map.of("ssl", true, "ssl-verify", false))), new java.util.ArrayList<>()).storage();
+        assertFalse(unchecked.sslVerify());
+        assertTrue(unchecked.describe().contains("without certificate check"), unchecked.describe());
+    }
+
+    @Test
+    void anOldConfigWithSslKeepsConnectingWithoutTheCheckAndIsWarnedOnce() {
+        for (Object on : List.of(true, "yes", "on")) {
+            ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", Map.of("ssl", on))));
+            List<String> notes = new java.util.ArrayList<>();
+            List<String> warnings = new java.util.ArrayList<>();
+            Settings.sslVerifyKeepsOldConnections(tree, notes, warnings);
+            assertEquals(false, tree.get("storage.mysql.ssl-verify"), "ssl: " + on);
+            assertEquals(on, tree.get("storage.mysql.ssl"), "ssl stays as it was");
+            assertEquals(List.of(Settings.SSL_VERIFY_WARNING), warnings);
+            assertEquals(List.of(), notes);
+        }
+        String w = Settings.SSL_VERIFY_WARNING;
+        assertTrue(w.contains("NOT") && w.contains("pose as the database"), "the risk: " + w);
+        assertTrue(w.contains("set storage.mysql.ssl-verify to true") && w.contains("trust store"), "the switch: " + w);
+    }
+
+    @Test
+    void aConfigWithSslOffOrAnExplicitChoiceGetsNoWarning() {
+        for (Map<String, Object> mysql : List.<Map<String, Object>>of(Map.of("ssl", false), Map.of(),
+                Map.of("ssl", true, "ssl-verify", true))) {
+            ConfigTree tree = new ConfigTree(Map.of("storage", Map.of("mysql", mysql)));
+            List<String> warnings = new java.util.ArrayList<>();
+            Settings.sslVerifyKeepsOldConnections(tree, new java.util.ArrayList<>(), warnings);
+            assertEquals(List.of(), warnings, mysql.toString());
+            assertEquals(mysql.get("ssl-verify"), tree.get("storage.mysql.ssl-verify"),
+                    "left to the template's default, or the owner's choice: " + mysql);
+        }
+        ConfigTree none = new ConfigTree(Map.of("debug", true));
+        Settings.sslVerifyKeepsOldConnections(none, new java.util.ArrayList<>(), new java.util.ArrayList<>());
+        assertNull(none.get("storage"));
+    }
 }

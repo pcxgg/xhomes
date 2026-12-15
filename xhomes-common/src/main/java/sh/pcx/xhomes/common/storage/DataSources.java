@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -89,13 +90,7 @@ public final class DataSources {
                 config.setMaximumPoolSize(settings.poolSize());
                 config.setMinimumIdle(1);
                 config.setKeepaliveTime(120_000);
-                for (Map.Entry<String, String> property : mysqlProperties(driver, settings.ssl()).entrySet()) {
-                    config.addDataSourceProperty(property.getKey(), property.getValue());
-                }
-                config.addDataSourceProperty("connectTimeout", String.valueOf(settings.connectionTimeoutMs()));
-                config.addDataSourceProperty("socketTimeout", "30000");
-                // User-supplied properties win over the defaults above.
-                for (Map.Entry<String, String> property : settings.properties().entrySet()) {
+                for (Map.Entry<String, String> property : dataSourceProperties(driver, settings).entrySet()) {
                     config.addDataSourceProperty(property.getKey(), property.getValue());
                 }
             }
@@ -135,19 +130,37 @@ public final class DataSources {
     }
 
     /**
-     * Encryption and character set for the MySQL/MariaDB driver in use; each names them its own
-     * way. "Required" encrypts without checking the certificate, as the MySQL driver's REQUIRED.
+     * Every driver property of the MySQL/MariaDB pool: encryption, timeouts, then the owner's
+     * {@code storage.mysql.properties}, which win (a trust store, or an sslMode of their own).
      */
-    static Map<String, String> mysqlProperties(JdbcDrivers.Driver driver, boolean ssl) {
+    static Map<String, String> dataSourceProperties(JdbcDrivers.Driver driver, StorageSettings settings) {
+        Map<String, String> out = new LinkedHashMap<>(mysqlProperties(driver, settings.ssl(), settings.sslVerify()));
+        out.put("connectTimeout", String.valueOf(settings.connectionTimeoutMs()));
+        out.put("socketTimeout", "30000");
+        out.putAll(settings.properties());
+        return out;
+    }
+
+    /**
+     * Encryption and character set for the MySQL/MariaDB driver in use; each names them its own
+     * way. With {@code ssl} and {@code ssl-verify} the server's certificate is checked against
+     * Java's trusted authorities (or the trust store the owner names in {@code properties}) and
+     * its name against the host: MySQL Connector/J's {@code VERIFY_IDENTITY}, MariaDB's
+     * {@code verify-full}. Connector/J 5 checks the certificate but cannot check the host name.
+     * With {@code ssl-verify: false} the connection is encrypted and not checked, as MySQL's
+     * {@code REQUIRED}.
+     */
+    static Map<String, String> mysqlProperties(JdbcDrivers.Driver driver, boolean ssl, boolean sslVerify) {
+        boolean verify = ssl && sslVerify;
         return switch (driver.className()) {
-            case "org.mariadb.jdbc.Driver" -> Map.of("sslMode", ssl ? "trust" : "disable");
+            case "org.mariadb.jdbc.Driver" -> Map.of("sslMode", !ssl ? "disable" : verify ? "verify-full" : "trust");
             case "com.mysql.jdbc.Driver" -> Map.of(
                     "useSSL", String.valueOf(ssl),
                     "requireSSL", String.valueOf(ssl),
-                    "verifyServerCertificate", "false",
+                    "verifyServerCertificate", String.valueOf(verify),
                     "characterEncoding", "UTF-8");
             default -> Map.of(
-                    "sslMode", ssl ? "REQUIRED" : "DISABLED",
+                    "sslMode", !ssl ? "DISABLED" : verify ? "VERIFY_IDENTITY" : "REQUIRED",
                     "characterEncoding", "UTF-8");
         };
     }

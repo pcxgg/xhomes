@@ -25,7 +25,7 @@ public final class TestDatabases {
     /** SQLite in {@code data/test.db} under the data folder. */
     public static StorageSettings sqlite() {
         return new StorageSettings(StorageType.SQLITE, "data/test.db", "localhost", 3306, "minecraft", "root", "",
-                false, Map.of(), StorageSettings.DEFAULT_TABLE_PREFIX, 2, 5_000, 30_000, 10_000);
+                false, true, Map.of(), StorageSettings.DEFAULT_TABLE_PREFIX, 2, 5_000, 30_000, 10_000);
     }
 
     /** The server {@link #MYSQL_URL} names, with a fresh table prefix; fails when it is unset. */
@@ -52,7 +52,7 @@ public final class TestDatabases {
                 : uri.getPath().substring(1);
         String prefix = "t" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x10000, 0xfffff)) + "_";
         return new StorageSettings(StorageType.MYSQL, "unused.db", uri.getHost(),
-                uri.getPort() < 0 ? 3306 : uri.getPort(), database, user, password, false,
+                uri.getPort() < 0 ? 3306 : uri.getPort(), database, user, password, false, true,
                 Map.of("allowPublicKeyRetrieval", "true"), prefix, 2, 5_000, 30_000, 10_000);
     }
 }

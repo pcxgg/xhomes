@@ -30,14 +30,15 @@ public record Settings(String language, boolean debug, ServiceSettings service, 
      * The current {@code config-version}. Bump it together with the bundled config.yml when a
      * setting is renamed or moved, and add the step to {@link #MIGRATIONS}.
      */
-    public static final int CONFIG_VERSION = 2;
+    public static final int CONFIG_VERSION = 3;
 
     /**
      * The numbered config.yml migrations, one per version below {@link #CONFIG_VERSION}:
      * {@code ConfigMigration.of(1, (tree, notes) -> tree.move("old-key", "section.new-key"))}.
      */
     public static final List<ConfigMigration> MIGRATIONS = List.of(
-            ConfigMigration.of(1, Settings::serviceReplacesUpdateChecker));
+            ConfigMigration.of(1, Settings::serviceReplacesUpdateChecker),
+            ConfigMigration.warning(2, Settings::sslVerifyKeepsOldConnections));
 
     /**
      * Version 2: the PCX service replaces the update checker. {@code update-checker.enabled: false}
@@ -55,6 +56,32 @@ public record Settings(String language, boolean debug, ServiceSettings service, 
                     + "known problems from api.pcx.sh)");
         }
     }
+
+    /**
+     * Version 3: {@code storage.mysql.ssl-verify}, on by default, checks the database server's
+     * certificate. A file from before it that had {@code ssl: true} encrypted without that check;
+     * it gets {@code ssl-verify: false} written so it keeps connecting (a self-signed certificate
+     * would otherwise be refused), with one warning that explains the risk and the switch. A file
+     * with ssl off, or that already says ssl-verify, gets the new default from the template.
+     */
+    static void sslVerifyKeepsOldConnections(ConfigTree tree, List<String> notes, List<String> warnings) {
+        Object ssl = tree.get("storage.mysql.ssl");
+        // As ConfigReader.bool reads it: true, yes or on.
+        String on = ssl == null ? "" : String.valueOf(ssl).trim().toLowerCase(Locale.ROOT);
+        if (tree.has("storage.mysql.ssl-verify") || !List.of("true", "yes", "on").contains(on)) {
+            return;
+        }
+        tree.set("storage.mysql.ssl-verify", false);
+        warnings.add(SSL_VERIFY_WARNING);
+    }
+
+    /** The one-time warning of {@link #sslVerifyKeepsOldConnections}. */
+    static final String SSL_VERIFY_WARNING = "storage.mysql.ssl-verify was set to false because ssl is on: the "
+            + "database connection stays encrypted as before, but the database server's certificate is NOT "
+            + "checked, so anyone who can intercept the traffic between this server and the database could pose "
+            + "as the database and read or change homes. To check it, set storage.mysql.ssl-verify to true and "
+            + "restart; the certificate must then be trusted by Java (a certificate from a public authority is), "
+            + "or name your own trust store under storage.mysql.properties (see the comments in config.yml).";
 
     /**
      * Languages with a bundled messages file; English is the fallback for all of them. Adding

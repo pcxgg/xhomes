@@ -115,7 +115,7 @@ class ConfigFilesTest {
         assertEquals(5, loaded.settings().homes().limits().defaultLimit());
         String migrated = Files.readString(folder.resolve("config.yml"));
         assertFalse(migrated.contains("update-checker"), migrated);
-        assertTrue(migrated.contains("config-version: 2"), migrated);
+        assertTrue(migrated.contains("config-version: " + Settings.CONFIG_VERSION), migrated);
         assertTrue(Files.exists(folder.resolve("config.v1-backup.yml")));
         assertTrue(loaded.notices().stream().anyMatch(note -> note.contains("service.enabled: false")),
                 loaded.notices().toString());
@@ -124,6 +124,58 @@ class ConfigFilesTest {
         writeConfig("config-version: 1\nupdate-checker:\n  enabled: true\n");
         Files.delete(folder.resolve("config.v1-backup.yml"));
         assertEquals(ServiceSettings.DEFAULTS, ConfigFiles.load(folder, ConfigFilesTest::bundled).settings().service());
+    }
+
+    /** A 1.0.0 config.yml (version 2) with the given storage.mysql.ssl line. */
+    static String version2(String ssl) throws IOException {
+        String text = bundled("config.yml").replace("config-version: " + Settings.CONFIG_VERSION, "config-version: 2");
+        int start = text.indexOf("    # With ssl on: check");
+        int end = text.indexOf("    ssl-verify: true\n") + "    ssl-verify: true\n".length();
+        return (text.substring(0, start) + text.substring(end))
+                .replace("type: \"sqlite\"", "type: \"mysql\"")
+                .replace("    ssl: false\n", "    " + ssl + "\n");
+    }
+
+    @Test
+    void aNewConfigVerifiesTheCertificate() throws IOException {
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+        assertTrue(loaded.settings().storage().sslVerify());
+        assertTrue(Files.readString(folder.resolve("config.yml")).contains("ssl-verify: true"));
+    }
+
+    @Test
+    void aConfigFromBeforeSslVerifyThatHadSslKeepsConnectingAndWarnsOnce() throws IOException {
+        writeConfig(version2("ssl: true"));
+
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+        assertTrue(loaded.settings().storage().ssl());
+        assertFalse(loaded.settings().storage().sslVerify(), "encrypted, unchecked: as it connected before");
+        String migrated = Files.readString(folder.resolve("config.yml"));
+        assertTrue(migrated.contains("    ssl: true\n    # With ssl on"), migrated);
+        assertTrue(migrated.contains("    ssl-verify: false\n"), migrated);
+        assertTrue(Files.exists(folder.resolve("config.v2-backup.yml")));
+        List<String> warnings = loaded.problems().stream().filter(p -> p.contains("ssl-verify")).toList();
+        assertEquals(1, warnings.size(), loaded.problems().toString());
+        assertTrue(warnings.get(0).contains("NOT checked"), warnings.get(0));
+
+        ConfigFiles.Loaded again = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+        assertEquals(List.of(), again.problems(), "the warning is shown once, by the start that migrated");
+        assertEquals(List.of(), again.notices());
+        assertFalse(again.settings().storage().sslVerify(), "and the choice stays");
+        assertEquals(migrated, Files.readString(folder.resolve("config.yml")));
+    }
+
+    @Test
+    void aConfigFromBeforeSslVerifyWithoutSslGainsTheDefault() throws IOException {
+        writeConfig(version2("ssl: false"));
+
+        ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
+
+        assertFalse(loaded.settings().storage().ssl());
+        assertTrue(loaded.settings().storage().sslVerify());
+        assertTrue(Files.readString(folder.resolve("config.yml")).contains("    ssl-verify: true\n"));
+        assertEquals(List.of(), loaded.problems());
     }
 
     @Test

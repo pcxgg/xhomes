@@ -12,6 +12,9 @@ import java.util.regex.Pattern;
  * @param type                backend
  * @param sqliteFile          file name inside the plugin data folder, or an absolute path
  * @param ssl                 require TLS to the MySQL/MariaDB server
+ * @param sslVerify           with {@code ssl}, check the server's certificate and that it names
+ *                            {@code host}; without it the connection is encrypted but anyone who
+ *                            can intercept it could pose as the database
  * @param properties          extra JDBC driver properties, passed through verbatim
  * @param tablePrefix         prefix of every table the plugin creates
  * @param poolSize            maximum pooled connections (MySQL/MariaDB; SQLite always uses 1)
@@ -21,6 +24,7 @@ import java.util.regex.Pattern;
  */
 public record StorageSettings(StorageType type, String sqliteFile, String host, int port,
                               String database, String username, String password, boolean ssl,
+                              boolean sslVerify,
                               Map<String, String> properties, String tablePrefix, int poolSize,
                               long connectionTimeoutMs, long refreshIntervalMs,
                               long retryIntervalMs) {
@@ -66,6 +70,7 @@ public record StorageSettings(StorageType type, String sqliteFile, String host, 
                 reader.string("storage.mysql.username", "root"),
                 reader.string("storage.mysql.password", ""),
                 reader.bool("storage.mysql.ssl", false),
+                reader.bool("storage.mysql.ssl-verify", true),
                 reader.stringMap("storage.mysql.properties"),
                 prefix,
                 reader.integer("storage.pool.maximum-size", 2, 1, 16),
@@ -108,7 +113,7 @@ public record StorageSettings(StorageType type, String sqliteFile, String host, 
         return switch (type) {
             case SQLITE -> "SQLite (" + sqliteFile + ")";
             case MYSQL -> "MySQL/MariaDB (" + username + "@" + host + ":" + port + "/" + database
-                    + (ssl ? ", TLS" : "") + ")";
+                    + (!ssl ? "" : sslVerify ? ", TLS" : ", TLS without certificate check") + ")";
         };
     }
 }

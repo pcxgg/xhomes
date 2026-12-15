@@ -6,7 +6,7 @@
 
 # The layout of this file. Do not change it: xHomes updates it (and keeps a backup of
 # the old file) when a new version moves settings.
-config-version: 2
+config-version: 3
 
 # Language of the messages. English uses messages.yml; another language uses
 # messages_<language>.yml, which is created in this folder on first use. A language that is not
@@ -133,6 +133,20 @@ storage:
     password: ""
     # Require an encrypted connection.
     ssl: false
+    # With ssl on: check the database server's certificate, and that it is for the host above.
+    # Leave this on for a database on another machine: without the check the connection is still
+    # encrypted, but anyone who can intercept the traffic could pose as the database. A
+    # certificate from a public authority works as it is; for a self-signed one, or your own
+    # authority, give the driver a trust store under properties below (an absolute path):
+    #   MySQL Connector/J (Spigot, Paper and Folia ship it):
+    #     trustCertificateKeyStoreUrl: "file:/path/to/truststore.p12"
+    #     trustCertificateKeyStoreType: "PKCS12"
+    #     trustCertificateKeyStorePassword: "changeit"
+    #   MariaDB Connector/J:
+    #     serverSslCert: "/path/to/ca.pem"
+    # false: encrypt without checking. Configs from before 1.0.1 that had ssl on were given
+    # false so they keep connecting.
+    ssl-verify: true
     # Extra JDBC driver properties, for example:
     #   properties:
     #     serverTimezone: "UTC"

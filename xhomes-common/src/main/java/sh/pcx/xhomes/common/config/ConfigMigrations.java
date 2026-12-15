@@ -38,9 +38,12 @@ public final class ConfigMigrations {
      * @param toVersion   the file's version after (the current one, unless the file was newer)
      * @param backup      the copy of the old file, null when nothing was rewritten
      * @param notes       what the steps changed, for the admin
+     * @param warnings    what the admin must act on (a risk the step kept so nothing breaks), to be
+     *                    logged as warnings; only ever produced by the start that migrates
      * @param unplaced    migrated paths the template has no key for (dropped; reported)
      */
-    public record Result(int fromVersion, int toVersion, Path backup, List<String> notes, List<String> unplaced) {
+    public record Result(int fromVersion, int toVersion, Path backup, List<String> notes, List<String> warnings,
+                         List<String> unplaced) {
 
         public boolean changed() {
             return backup != null;
@@ -82,16 +85,17 @@ public final class ConfigMigrations {
                                  int currentVersion) throws IOException {
         int from = versionOf(parsed);
         if (from >= currentVersion) {
-            return new Result(from, from, null, List.of(), List.of());
+            return new Result(from, from, null, List.of(), List.of(), List.of());
         }
         List<ConfigMigration> ordered = new ArrayList<>(steps);
         ordered.sort(Comparator.comparingInt(ConfigMigration::fromVersion));
 
         ConfigTree tree = new ConfigTree(parsed);
         List<String> notes = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         for (int version = from; version < currentVersion; version++) {
             tree.set(VERSION_KEY, version);
-            stepFrom(ordered, version).apply(tree, notes);
+            stepFrom(ordered, version).apply(tree, notes, warnings);
         }
         tree.set(VERSION_KEY, currentVersion);
 
@@ -105,7 +109,8 @@ public final class ConfigMigrations {
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
         }
-        return new Result(from, currentVersion, backup, List.copyOf(notes), List.copyOf(unplaced));
+        return new Result(from, currentVersion, backup, List.copyOf(notes), List.copyOf(warnings),
+                List.copyOf(unplaced));
     }
 
     /**
