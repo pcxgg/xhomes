@@ -7,11 +7,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import sh.pcx.xhomes.common.config.ConfigMigration;
 import sh.pcx.xhomes.common.config.ConfigMigrations;
 import sh.pcx.xhomes.common.config.ConfigReader;
+import sh.pcx.xhomes.common.config.MapConfigSource;
 import sh.pcx.xhomes.common.config.Settings;
 
 /**
@@ -134,7 +136,15 @@ public final class ConfigFiles {
                 }
             }
             if (previous != null) {
-                settings = Settings.read(new ConfigReader(new BukkitConfigSource(previous)));
+                // The copy may be from the version before an upgrade (config.yml broke, or could
+                // not be rewritten, on the first start after it): read it as the migration would
+                // have left it, so it means what it meant to that version. Without this an old
+                // ssl: true would gain the new ssl-verify default and refuse its database.
+                List<String> warnings = new ArrayList<>();
+                Map<String, Object> upgraded = ConfigMigrations.upgraded(new BukkitConfigSource(previous).asMap(),
+                        Settings.MIGRATIONS, Settings.CONFIG_VERSION, warnings);
+                settings = Settings.read(new ConfigReader(new MapConfigSource(upgraded)));
+                problems.addAll(warnings);
                 storageKnown = true;
                 fallback = "config.yml cannot be used (" + error + "). xHomes runs with the last "
                         + "configuration that loaded (" + LAST_GOOD + ") until config.yml is fixed; then run "

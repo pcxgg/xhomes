@@ -12,7 +12,10 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import sh.pcx.xhomes.common.config.ConfigMigration;
@@ -211,6 +214,62 @@ class ConfigFilesTest {
         ConfigFiles.Loaded loaded = ConfigFiles.load(folder, ConfigFilesTest::bundled);
         assertFalse(loaded.settings().storage().sslVerify());
         assertFalse(loaded.notices().stream().anyMatch(n -> n.contains("Updated config.yml")), loaded.notices().toString());
+    }
+
+    @Test
+    void aBrokenConfigAfterTheUpgradeFallsBackOnTheOldLastGoodCopyAsTheOldVersionMeantIt() throws IOException {
+        for (String ssl : List.of("ssl: true", "ssl: \"On\"")) {
+            // What 1.0.0 left behind: its config.yml, copied to the last-good file on every load.
+            Files.writeString(folder.resolve(ConfigFiles.LAST_GOOD), version2(ssl));
+            writeConfig("debug: [unclosed\n");
+
+            ConfigFiles.Loaded loaded = ConfigFiles.loadForStartup(folder, ConfigFilesTest::bundled);
+
+            assertNotNull(loaded.fallback());
+            assertTrue(loaded.storageKnown());
+            assertEquals(StorageType.MYSQL, loaded.settings().storage().type());
+            assertTrue(loaded.settings().storage().ssl(), ssl);
+            assertFalse(loaded.settings().storage().sslVerify(), ssl + ": must not start checking certificates");
+            assertTrue(loaded.problems().stream().anyMatch(p -> p.contains("ssl-verify was set to false")),
+                    loaded.problems().toString());
+            assertEquals(version2(ssl), Files.readString(folder.resolve(ConfigFiles.LAST_GOOD)), "read, not rewritten");
+        }
+    }
+
+    @Test
+    void aConfigThatCannotBeRewrittenOnTheFirstStartAfterTheUpgradeStaysUnchecked() throws IOException {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve(ConfigFiles.LAST_GOOD), version2("ssl: yes"));
+        writeConfig(version2("ssl: yes"));
+        Files.writeString(folder.resolve(ConfigFiles.MESSAGES), bundled("messages.yml"));
+        Set<PosixFilePermission> was = Files.getPosixFilePermissions(folder);
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            assertThrows(IOException.class, () -> ConfigFiles.load(folder, ConfigFilesTest::bundled),
+                    "the migration's backup cannot be written");
+
+            ConfigFiles.Loaded loaded = ConfigFiles.loadForStartup(folder, ConfigFilesTest::bundled);
+
+            assertNotNull(loaded.fallback());
+            assertTrue(loaded.settings().storage().ssl());
+            assertFalse(loaded.settings().storage().sslVerify());
+        } finally {
+            Files.setPosixFilePermissions(folder, was);
+        }
+    }
+
+    @Test
+    void aLastGoodCopyAtTheNewVersionKeepsWhatItSays() throws IOException {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve(ConfigFiles.LAST_GOOD), bundled("config.yml")
+                .replace("type: \"sqlite\"", "type: \"mysql\"").replace("    ssl: false\n", "    ssl: true\n"));
+        writeConfig("debug: [unclosed\n");
+
+        ConfigFiles.Loaded loaded = ConfigFiles.loadForStartup(folder, ConfigFilesTest::bundled);
+
+        assertTrue(loaded.settings().storage().ssl());
+        assertTrue(loaded.settings().storage().sslVerify(), "a 1.0.1 file that says check, checks");
+        assertFalse(loaded.problems().stream().anyMatch(p -> p.contains("ssl-verify")), loaded.problems().toString());
     }
 
     @Test

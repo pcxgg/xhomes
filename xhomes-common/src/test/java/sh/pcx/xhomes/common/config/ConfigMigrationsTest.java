@@ -182,4 +182,24 @@ class ConfigMigrationsTest {
         step.apply(new ConfigTree(Map.of()), notes, new ArrayList<>());
         assertEquals(List.of("ran"), notes);
     }
+
+    @Test
+    void upgradedAppliesTheStepsToACopyAndLeavesACurrentFileAlone() {
+        List<ConfigMigration> steps = List.of(
+                ConfigMigration.of(1, (tree, notes) -> tree.move("a", "b")),
+                ConfigMigration.warning(2, (tree, notes, warnings) -> warnings.add("careful")));
+        Map<String, Object> old = Map.of("a", 5);
+        List<String> warnings = new ArrayList<>();
+
+        Map<String, Object> upgraded = ConfigMigrations.upgraded(old, steps, 3, warnings);
+
+        assertEquals(Map.of("b", 5, ConfigMigrations.VERSION_KEY, 3), upgraded);
+        assertEquals(List.of("careful"), warnings);
+        assertEquals(Map.of("a", 5), old, "the original is not changed");
+
+        List<String> none = new ArrayList<>();
+        Map<String, Object> current = Map.of(ConfigMigrations.VERSION_KEY, 3, "a", 5);
+        assertEquals(current, ConfigMigrations.upgraded(current, steps, 3, none));
+        assertEquals(List.of(), none);
+    }
 }
