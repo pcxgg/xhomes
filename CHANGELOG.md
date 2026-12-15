@@ -22,8 +22,13 @@ release needs a `## [X.Y.Z]` section here before its tag is pushed.
 ### Changed
 - `config.yml` is updated to version 3, with a backup of the old file. A config that had
   `ssl: true` gets `ssl-verify: false` written, so it keeps connecting as before, and the
-  console warns once about the risk and how to switch the check on. A config with ssl off just
-  gains `ssl-verify: true`.
+  console warns once about the risk and how to switch the check on. This holds for every way
+  of writing ssl on that xHomes reads (`true`, `yes` or `on`, quoted or not, any case), and
+  when `config.yml` cannot be read or rewritten on the first start and xHomes falls back on
+  `config.last-good.yml`. A config with ssl off just gains `ssl-verify: true`.
+- A connection refused because the database's certificate does not verify now says so in
+  plain words in the console (what failed, `ssl-verify`, the trust store properties, the docs),
+  followed by the driver's own message.
 
 ## [1.0.0] - 2026-12-09
 
