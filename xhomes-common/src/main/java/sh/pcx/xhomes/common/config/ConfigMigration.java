@@ -80,15 +80,5 @@ public interface ConfigMigration {
     @FunctionalInterface
     interface Body {
         void apply(ConfigTree tree, List<String> notes);
-
-    /**
-     * Rewrites {@code tree} in place; what {@link ConfigMigrations} calls. A step that keeps a
-     * risky value so nothing breaks overrides this to say so in {@code warnings}.
-     *
-     * @param warnings receives one line per risk the admin must act on (logged as a warning)
-     */
-    default void apply(ConfigTree tree, List<String> notes, List<String> warnings) {
-        apply(tree, notes);
-    }
     }
 }

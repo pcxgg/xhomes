@@ -172,4 +172,14 @@ class ConfigMigrationsTest {
         assertEquals(List.of("config-version", "greeting", "greeting.text", "greeting.enabled", "worlds", "storage",
                 "storage.mysql", "storage.mysql.properties"), paths);
     }
+
+    @Test
+    void aStepBodyIsOneMethodAndAStepMadeFromItCallsIt() {
+        assertEquals(1, ConfigMigration.Body.class.getDeclaredMethods().length,
+                "Body is a plain lambda target; the three-argument apply belongs to ConfigMigration");
+        List<String> notes = new ArrayList<>();
+        ConfigMigration step = ConfigMigration.of(1, (tree, n) -> n.add("ran"));
+        step.apply(new ConfigTree(Map.of()), notes, new ArrayList<>());
+        assertEquals(List.of("ran"), notes);
+    }
 }
