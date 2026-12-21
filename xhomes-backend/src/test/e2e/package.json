@@ -7,9 +7,9 @@
     "@plugwright/runner": "file:.kit/plugwright-runner-3.2.0-pcx.1.tgz"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "rimraf": "^6.1.4",
-    "typescript": "^7.0.2"
+    "@types/node": "^26.6.12",
+    "rimraf": "^6.1.5",
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "minecraft-data": "github:pcxgg/minecraft-data#c058fb53243104afe7e200110625285fc7203c79",
